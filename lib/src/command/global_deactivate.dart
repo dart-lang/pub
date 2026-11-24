@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import '../command.dart';
+import '../command_runner.dart';
 import '../log.dart' as log;
 import '../utils.dart';
 
@@ -11,7 +12,11 @@ class GlobalDeactivateCommand extends PubCommand {
   @override
   String get name => 'deactivate';
   @override
-  String get description => 'Remove a previously activated package.';
+  String get description =>
+      'Remove a previously activated package.\n\n'
+      'Deprecated: `$topLevelProgram pub global` will be removed in Dart 4.0. '
+      'Use `dart uninstall <package>` for packages installed with '
+      '`dart install`.';
   @override
   String get argumentsDescription => '<package>';
 

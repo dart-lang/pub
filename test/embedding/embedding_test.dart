@@ -124,6 +124,76 @@ main() {
     );
   });
 
+  test('global works, though hidden, and warns on stderr', () async {
+    final server = await servePackages();
+    server.serve(
+      'foo',
+      '1.0.0',
+      contents: [
+        d.dir('bin', [d.file('foo.dart', "main() => print('hello');")]),
+      ],
+    );
+
+    final activateBuffer = StringBuffer();
+    await runEmbeddingToBuffer(
+      ['pub', 'global', 'activate', 'foo'],
+      activateBuffer,
+      environment: {EnvironmentKeys.forceTerminalOutput: '0'},
+    );
+    expect(
+      activateBuffer.toString(),
+      allOf(
+        contains(
+          '[E] Warning: `dart pub global activate` is deprecated and will be '
+          'removed in Dart 4.0.',
+        ),
+        contains('[E] Use `dart install <package>` instead.'),
+        contains('Activated foo 1.0.0.'),
+      ),
+    );
+
+    final listBuffer = StringBuffer();
+    await runEmbeddingToBuffer(
+      ['pub', 'global', 'list'],
+      listBuffer,
+      environment: {EnvironmentKeys.forceTerminalOutput: '0'},
+    );
+    expect(
+      listBuffer.toString(),
+      allOf(
+        contains('foo 1.0.0'),
+        contains('[E] Warning: `dart pub global list` is deprecated'),
+        contains('[E] Use `dart installed` instead.'),
+      ),
+    );
+
+    final runBuffer = StringBuffer();
+    await runEmbeddingToBuffer(
+      ['pub', 'global', 'run', 'foo'],
+      runBuffer,
+      environment: {EnvironmentKeys.forceTerminalOutput: '0'},
+    );
+    expect(
+      runBuffer.toString(),
+      allOf(
+        contains('hello'),
+        contains('[E] Warning: `dart pub global run` is deprecated'),
+        contains('[E] Use `dart run <package>[:<executable>]@`'),
+      ),
+    );
+
+    final deactivateBuffer = StringBuffer();
+    await runEmbeddingToBuffer(
+      ['pub', 'global', 'deactivate', 'foo'],
+      deactivateBuffer,
+      environment: {EnvironmentKeys.forceTerminalOutput: '0'},
+    );
+    expect(
+      deactivateBuffer.toString(),
+      allOf(contains('Deactivated package foo 1.0.0.'), isNot(contains('[E]'))),
+    );
+  });
+
   testWithGolden(
     'logfile is written with --verbose and on unexpected exceptions',
     (context) async {

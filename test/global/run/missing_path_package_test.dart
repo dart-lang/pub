@@ -26,7 +26,7 @@ void main() {
     final pub = await pubRun(global: true, args: ['foo']);
     expect(
       pub.stderr,
-      emits('The directory `${d.path('foo')}` does not exist.'),
+      emitsThrough('The directory `${d.path('foo')}` does not exist.'),
     );
     await pub.shouldExit(1);
   });

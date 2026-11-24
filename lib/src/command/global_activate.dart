@@ -12,13 +12,16 @@ import '../io.dart';
 import '../package_name.dart';
 import '../pubspec.dart';
 import '../utils.dart';
+import 'global.dart';
 
 /// Handles the `global activate` pub command.
 class GlobalActivateCommand extends PubCommand {
   @override
   String get name => 'activate';
   @override
-  String get description => "Make a package's executables globally available.";
+  String get description =>
+      "Make a package's executables globally available.\n\n"
+      'Deprecated: Use `dart install <package>` instead.';
   @override
   String get argumentsDescription => '<package> [version-constraint]';
 
@@ -81,6 +84,8 @@ class GlobalActivateCommand extends PubCommand {
 
   @override
   Future<void> runProtected() async {
+    warnGlobalDeprecated('activate', '`dart install <package>`');
+
     // Default to `null`, which means all executables.
     List<String>? executables;
     if (argResults.wasParsed('executable')) {
