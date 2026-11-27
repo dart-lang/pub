@@ -81,7 +81,20 @@ class BrowserGZipDecoder extends Converter<List<int>, List<int>> {
     try {
       await for (final chunk in stream) {
         final bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
-        await writer.write(bytes.toJS).toDart;
+        // Write trailing zero bytes separately. If they are padding after the
+        // gzip stream, the browser errors the stream, and output chunks that
+        // are not read yet are discarded. In a separate write, the padding
+        // comes after all output is read.
+        var end = bytes.length;
+        while (end > 0 && bytes[end - 1] == 0) {
+          end--;
+        }
+        if (end > 0) {
+          await writer.write(Uint8List.sublistView(bytes, 0, end).toJS).toDart;
+        }
+        if (end < bytes.length) {
+          await writer.write(Uint8List.sublistView(bytes, end).toJS).toDart;
+        }
       }
       await writer.close().toDart;
     } catch (e, st) {
