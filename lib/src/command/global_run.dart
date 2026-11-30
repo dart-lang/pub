@@ -16,6 +16,11 @@ class GlobalRunCommand extends PubCommand {
   @override
   String get name => 'run';
   @override
+  String get summary =>
+      '(Deprecated) Run an executable from a globally activated package. '
+      'Use `dart run <package>[:<executable>]@` or `dart install <package>` '
+      'instead.';
+  @override
   String get description =>
       'Run an executable from a globally activated package.\n\n'
       'Deprecated: Use `dart run <package>[:<executable>]@` or install with '

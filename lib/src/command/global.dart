@@ -15,6 +15,10 @@ class GlobalCommand extends PubCommand {
   @override
   String get name => 'global';
   @override
+  String get summary =>
+      '(Deprecated) Work with global packages. '
+      'Use `dart install` or `dart run <package>@` instead.';
+  @override
   String get description =>
       'Work with global packages.\n\n'
       'Deprecated: `$topLevelProgram pub global` is deprecated and will be '
@@ -24,8 +28,6 @@ class GlobalCommand extends PubCommand {
       'See https://dart.dev/tools/dart-install for details.';
   @override
   String get docUrl => 'https://dart.dev/tools/pub/cmd/pub-global';
-  @override
-  bool get hidden => true;
 
   GlobalCommand({bool alwaysUseSubprocess = false}) {
     addSubcommand(GlobalActivateCommand());

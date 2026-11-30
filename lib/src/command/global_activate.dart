@@ -19,6 +19,10 @@ class GlobalActivateCommand extends PubCommand {
   @override
   String get name => 'activate';
   @override
+  String get summary =>
+      "(Deprecated) Make a package's executables globally available. "
+      'Use `dart install <package>` instead.';
+  @override
   String get description =>
       "Make a package's executables globally available.\n\n"
       'Deprecated: Use `dart install <package>` instead.';

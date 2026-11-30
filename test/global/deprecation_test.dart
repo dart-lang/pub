@@ -166,24 +166,31 @@ See https://dart.dev/tools/dart-install for details.''',
     );
   });
 
-  test('pub --help hides global while pub global --help still works', () async {
-    await runPub(
-      args: ['--help'],
-      output: isNot(contains('Work with global packages.')),
-      error: isEmpty,
-    );
+  test(
+    'pub --help marks global deprecated and describes alternatives',
+    () async {
+      await runPub(
+        args: ['--help'],
+        output: allOf(
+          contains('(Deprecated) Work with global packages.'),
+          contains('dart install'),
+          contains('dart run <package>@'),
+        ),
+        error: isEmpty,
+      );
 
-    await runPub(
-      args: ['global', '--help'],
-      output: allOf(
-        contains('Work with global packages.'),
-        contains('Deprecated: `dart pub global` is deprecated'),
-        contains('Dart 4.0'),
-        contains('dart install'),
-      ),
-      error: isEmpty,
-    );
-  });
+      await runPub(
+        args: ['global', '--help'],
+        output: allOf(
+          contains('Work with global packages.'),
+          contains('Deprecated: `dart pub global` is deprecated'),
+          contains('Dart 4.0'),
+          contains('dart install'),
+        ),
+        error: isEmpty,
+      );
+    },
+  );
 
   test('cache repair does not emit a global deprecation warning', () async {
     final server = await servePackages();

@@ -10,6 +10,10 @@ class GlobalListCommand extends PubCommand {
   @override
   String get name => 'list';
   @override
+  String get summary =>
+      '(Deprecated) List globally activated packages. '
+      'Use `dart installed` instead.';
+  @override
   String get description =>
       'List globally activated packages.\n\n'
       'Deprecated: Use `dart installed` instead.';

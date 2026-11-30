@@ -12,6 +12,11 @@ class GlobalDeactivateCommand extends PubCommand {
   @override
   String get name => 'deactivate';
   @override
+  String get summary =>
+      '(Deprecated) Remove a previously activated package. '
+      'Use `dart uninstall <package>` for packages installed with '
+      '`dart install`.';
+  @override
   String get description =>
       'Remove a previously activated package.\n\n'
       'Deprecated: `$topLevelProgram pub global` will be removed in Dart 4.0. '

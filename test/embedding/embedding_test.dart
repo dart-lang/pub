@@ -124,7 +124,7 @@ main() {
     );
   });
 
-  test('global works, though hidden, and warns on stderr', () async {
+  test('global warns on stderr', () async {
     final server = await servePackages();
     server.serve(
       'foo',
