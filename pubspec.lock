@@ -145,6 +145,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.6.0"
+  http2:
+    dependency: "direct dev"
+    description:
+      name: http2
+      sha256: "27348caf6edf1a0dc12cf328fdbec5656ffd61ba8fbd0ebb1473edb04b1f0336"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.2.0"
   http_multi_server:
     dependency: "direct main"
     description:

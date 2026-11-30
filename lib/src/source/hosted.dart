@@ -2285,7 +2285,14 @@ final class HostedSourceCache {
   /// An in-memory cache to store the futures of fetched security advisories.
   final Map<PackageId, Future<List<Advisory>?>> _advisoriesCache = {};
 
-  HostedSourceCache(HostedSource hosted) : this._(hosted, Pool(10));
+  HostedSourceCache(HostedSource hosted)
+    : this._(
+        hosted,
+        Pool(
+          int.tryParse(Platform.environment['PUB_BENCH_LISTING_POOL'] ?? '') ??
+              10,
+        ),
+      );
 
   HostedSourceCache._(HostedSource hosted, this.pool)
     : scheduler = RateLimitedScheduler(

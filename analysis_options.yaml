@@ -5,6 +5,8 @@ analyzer:
     todo: ignore
   exclude:
    - lib/src/third_party/**
+   - tool/http_pub_benchmark/build/**
+   - tool/http_pub_benchmark/sample_flutter_app/**
 
   language:
     strict-casts: true

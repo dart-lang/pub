@@ -14,6 +14,7 @@ import 'package:source_span/source_span.dart';
 import 'package:yaml/yaml.dart';
 import 'package:yaml_edit/yaml_edit.dart';
 
+import 'bench_metrics.dart';
 import 'command_runner.dart';
 import 'dart.dart' as dart;
 import 'exceptions.dart';
@@ -612,6 +613,7 @@ Try running `$topLevelProgram pub get` to create `$lockFilePath`.''');
 
     SolveResult result;
 
+    final resolveSw = Stopwatch()..start();
     try {
       result = await log.progress('Resolving dependencies$suffix', () async {
         // TODO(https://github.com/dart-lang/pub/issues/4127): Check this for
@@ -638,13 +640,18 @@ Try running `$topLevelProgram pub get` to create `$lockFilePath`.''');
         ),
       );
     }
+    resolveSw.stop();
+    BenchMetrics.resolveMs = resolveSw.elapsedMilliseconds;
 
     // We have to download files also with --dry-run to ensure we know the
     // archive hashes for downloaded files.
+    final downloadSw = Stopwatch()..start();
     final newLockFile = await result.downloadCachedPackages(
       cache,
       transient: reportMode != SolveReportMode.full,
     );
+    downloadSw.stop();
+    BenchMetrics.downloadMs = downloadSw.elapsedMilliseconds;
     final report = SolveReport(
       type,
       workspaceRoot.presentationDir,

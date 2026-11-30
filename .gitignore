@@ -5,5 +5,7 @@
 .dart_tool/
 .settings/
 /build/
+/tool/http_pub_benchmark/build/
+/tool/http_pub_benchmark/**/__pycache__/
 packages
 /bin/pub.dart.snapshot

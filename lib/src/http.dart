@@ -322,7 +322,9 @@ bool isHttpIOException(Object e) {
 }
 
 /// Program-wide limiter for concurrent network requests.
-final _httpPool = Pool(16);
+final _httpPool = Pool(
+  int.tryParse(Platform.environment['PUB_BENCH_HTTP_POOL'] ?? '') ?? 16,
+);
 
 /// Runs the provided function [fn] and returns the response.
 ///

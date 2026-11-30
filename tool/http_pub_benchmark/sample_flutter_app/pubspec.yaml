@@ -1,0 +1,36 @@
+name: moderate_flutter_bench
+description: Moderate-size Flutter app pubspec for pub HTTP client benchmarking.
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  go_router: ^14.0.0
+  flutter_riverpod: ^2.6.0
+  http: ^1.2.2
+  dio: ^5.7.0
+  shared_preferences: ^2.3.0
+  url_launcher: ^6.3.0
+  google_fonts: ^6.2.0
+  intl: ^0.20.2
+  flutter_svg: ^2.0.10
+  cached_network_image: ^3.4.0
+  path_provider: ^2.1.4
+  package_info_plus: ^8.0.0
+  sqflite: ^2.4.0
+  logging: ^1.3.0
+  collection: ^1.19.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  mockito: ^5.4.4
+  build_runner: ^2.4.13
