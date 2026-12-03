@@ -432,7 +432,8 @@ class DependencyServicesApplyCommand extends PubCommand {
               path: currentDescription.path,
               ref: targetRevision,
               containingDir: directory,
-              tagPattern: currentDescription.tagPattern,
+              // A description cannot have both a ref and a tag pattern.
+              tagPattern: null,
             ),
           );
           final versions = await cache.getVersions(updatedRef);
@@ -444,12 +445,28 @@ class DependencyServicesApplyCommand extends PubCommand {
           }
           // GitSource can only return a single version.
           assert(versions.length == 1);
+          final version = versions.single.version;
+
+          if (currentDescription.tagPattern != null) {
+            final taggedId = PackageId(
+              targetPackage,
+              version,
+              ResolvedGitDescription(currentDescription, targetRevision),
+            );
+            final taggedIds = await cache.getVersions(ref);
+            if (!taggedIds.contains(taggedId)) {
+              dataError(
+                'Found no tag of $targetPackage $version '
+                'at git revision `$targetRevision`.',
+              );
+            }
+          }
 
           lockFileEditor.update([
             'packages',
             targetPackage,
             'version',
-          ], versions.single.version.toString());
+          ], version.toString());
           lockFileEditor.update([
             'packages',
             targetPackage,
