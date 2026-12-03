@@ -285,7 +285,6 @@ class PackageLister {
             version,
             status.published,
             now: _now,
-            statusMap: statusMap,
           );
           if (reason == null) {
             allForbidden = false;
@@ -350,9 +349,8 @@ class PackageLister {
     }
 
     // If a cooldown policy is defined, check if this specific version is
-    // blocked by minimum age, absolute cutoff date, or stability. If so,
-    // mark it as forbidden with a detailed reason explaining the policy
-    // constraint.
+    // blocked by minimum age or absolute cutoff date. If so, mark it as
+    // forbidden with a detailed reason explaining the policy constraint.
     if ((id.description, policiesWrapper?.cooldown)
         case (ResolvedHostedDescription(), final CooldownPolicy policy)
         when !id.isRoot &&
@@ -362,13 +360,7 @@ class PackageLister {
           statusMap[id.version] ??
           await id.toRef().source.status(id.toRef(), id.version, _systemCache);
       final published = status.published;
-      if (policy.blockReason(
-            id.name,
-            id.version,
-            published,
-            now: _now,
-            statusMap: statusMap,
-          )
+      if (policy.blockReason(id.name, id.version, published, now: _now)
           case final blockReason?) {
         _knownInvalidVersions = _knownInvalidVersions.union(id.version);
         final reasonPrefix = switch (blockReason) {
@@ -378,9 +370,6 @@ class PackageLister {
                     '(released less than ${policy.minAge!.inDays} days ago)\n'
                 : 'version ${id.version} of ${id.name} is too new '
                     '(released after ${policy.before})\n',
-          CooldownBlockReason.unstable =>
-            'version ${id.version} of ${id.name} is unstable '
-                '(newer release within ${policy.minAge!.inDays} days)\n',
           CooldownBlockReason.missingPublishedDate =>
             'version ${id.version} of ${id.name} lacks publication date '
                 'required by the cooldown policy\n',

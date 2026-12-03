@@ -6,7 +6,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:collection/collection.dart' show IterableExtension;
-import 'package:pub_semver/pub_semver.dart';
 
 import '../command.dart';
 import '../command_runner.dart';
@@ -21,7 +20,6 @@ import '../path.dart';
 import '../pubspec.dart';
 import '../pubspec_utils.dart';
 import '../solver.dart';
-import '../source.dart';
 import '../source/git.dart';
 import '../source/hosted.dart';
 import '../source/path.dart';
@@ -290,26 +288,16 @@ Consider using the Dart 2.19 sdk to migrate to null safety.''');
         final desc = latest.description;
         if (desc is ResolvedHostedDescription) {
           final latestRef = latest.toRef();
-          final statusMap = <Version, PackageStatus>{};
-          if (cooldownPolicy.stability) {
-            final versions = await cache.getVersions(latestRef);
-            for (final v in versions) {
-              statusMap[v.version] = await latestRef.source.status(
-                latestRef,
-                v.version,
-                cache,
-              );
-            }
-          }
-          final status =
-              statusMap[latest.version] ??
-              await latestRef.source.status(latestRef, latest.version, cache);
+          final status = await latestRef.source.status(
+            latestRef,
+            latest.version,
+            cache,
+          );
           latestCooldownBlockReason = cooldownPolicy.blockReason(
             latest.name,
             latest.version,
             status.published,
             now: now,
-            statusMap: statusMap,
           );
         }
       }
@@ -826,8 +814,6 @@ Future<void> _outputHuman(
         final reasonMessage = switch (blockReason) {
           CooldownBlockReason.tooNew =>
             'Version $version is too new for the cooldown policy.',
-          CooldownBlockReason.unstable =>
-            'Version $version is considered unstable by the cooldown policy.',
           CooldownBlockReason.missingPublishedDate =>
             'Version $version lacks a publication date required by the '
                 'cooldown policy.',

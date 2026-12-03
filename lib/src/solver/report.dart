@@ -11,7 +11,6 @@ import '../log.dart' as log;
 import '../package_name.dart';
 import '../path.dart';
 import '../pubspec.dart';
-import '../source.dart';
 import '../source/hosted.dart';
 import '../source/root.dart';
 import '../system_cache.dart';
@@ -503,22 +502,17 @@ $contentHashesDocumentationUrl
             desc is ResolvedHostedDescription &&
             !(policy.exclude[newId.name]?.allows(latestVersion) ?? false)) {
           final ref = newId.toRef();
-          final statusMap = <Version, PackageStatus>{};
-          if (policy.stability) {
-            for (final v in versions) {
-              statusMap[v] = await ref.source.status(ref, v, _cache);
-            }
-          }
-          final latestStatus =
-              statusMap[latestVersion] ??
-              await ref.source.status(ref, latestVersion, _cache);
+          final latestStatus = await ref.source.status(
+            ref,
+            latestVersion,
+            _cache,
+          );
           isLatestBlocked =
               policy.blockReason(
                 newId.name,
                 latestVersion,
                 latestStatus.published,
                 now: _now,
-                statusMap: statusMap,
               ) !=
               null;
         }

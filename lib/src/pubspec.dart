@@ -191,7 +191,7 @@ environment:
       _error('"cooldown" must be a map', cooldownNode.span);
     }
 
-    const knownCooldownFields = {'min_age', 'before', 'exclude', 'stability'};
+    const knownCooldownFields = {'min_age', 'before', 'exclude'};
     for (final keyNode in cooldownNode.nodes.keys) {
       if (keyNode is! YamlNode) continue;
       final value = keyNode.value;
@@ -227,21 +227,10 @@ environment:
             ? _parseExclude(excludeNode)
             : const <String, VersionConstraint>{};
 
-    final stabilityNode = cooldownNode.nodes['stability'];
-    if (stabilityNode != null && beforeNode != null) {
-      _error(
-        '"stability" is only supported when "min_age" is specified.',
-        stabilityNode.span,
-      );
-    }
-    final stability =
-        stabilityNode != null ? _parseStability(stabilityNode) : false;
-
     if (minAgeNode != null) {
       return CooldownPolicy.minAge(
         minAge: _parseMinAge(minAgeNode),
         exclude: exclude,
-        stability: stability,
       );
     } else {
       return CooldownPolicy.before(
@@ -304,13 +293,6 @@ environment:
       );
     }
     return exclude;
-  }
-
-  bool _parseStability(YamlNode node) {
-    if (node case YamlScalar(value: final bool value)) {
-      return value;
-    }
-    _error('"stability" must be a boolean', node.span);
   }
 
   Duration _parseDuration(String s) {
@@ -1088,7 +1070,6 @@ enum Resolution {
 /// policies:
 ///   cooldown:
 ///     min_age: 7d
-///     stability: true
 ///     exclude:
 ///       foo: ^1.0.0
 /// ```
@@ -1107,10 +1088,6 @@ enum CooldownBlockReason {
   /// The version was published too recently (violating `min_age`) or after
   /// the `before` cutoff timestamp.
   tooNew,
-
-  /// A newer version was published within the `min_age` stability window after
-  /// this version.
-  unstable,
 
   /// The package repository did not provide a publication timestamp for this
   /// version.
@@ -1142,20 +1119,13 @@ final class CooldownPolicy {
   /// cooldown policy.
   final Map<String, VersionConstraint> exclude;
 
-  /// Whether to block releases that were followed by another release within the
-  /// cooldown window (indicating an unstable release).
-  final bool stability;
-
   /// Creates a cooldown policy requiring package releases to be at least
   /// [minAge] old.
   ///
   /// Packages matching [exclude] constraints are exempt from this policy.
-  /// If [stability] is `true`, versions that were quickly superseded by newer
-  /// releases within [minAge] will also be blocked.
   CooldownPolicy.minAge({
     required Duration this.minAge,
     required Map<String, VersionConstraint> exclude,
-    this.stability = false,
   }) : exclude = Map.unmodifiable(exclude),
        before = null;
 
@@ -1167,8 +1137,7 @@ final class CooldownPolicy {
     required DateTime this.before,
     required Map<String, VersionConstraint> exclude,
   }) : exclude = Map.unmodifiable(exclude),
-       minAge = null,
-       stability = false;
+       minAge = null;
 
   /// Returns the [CooldownBlockReason] if [version] of [packageName] is blocked
   /// by this policy, or `null` if it is allowed.
@@ -1176,8 +1145,6 @@ final class CooldownPolicy {
   /// [published] is the publication date of [version], or `null` if unknown.
   /// [now] is the reference timestamp used for evaluating [minAge], defaulting
   /// to `DateTime.now().toUtc()`.
-  /// [statusMap] contains status information (including publication dates) for
-  /// all known versions of the package, used for evaluating [stability] rules.
   ///
   /// Packages exempt under [exclude] for [version] are never blocked.
   /// Versions without a [published] date are blocked with
@@ -1187,7 +1154,6 @@ final class CooldownPolicy {
     Version version,
     DateTime? published, {
     DateTime? now,
-    Map<Version, PackageStatus> statusMap = const {},
   }) {
     final constraint = exclude[packageName];
     if (constraint != null && constraint.allows(version)) return null;
@@ -1197,38 +1163,6 @@ final class CooldownPolicy {
       final referenceTime = now ?? DateTime.now().toUtc();
       final age = referenceTime.difference(published);
       if (age < minAge) return CooldownBlockReason.tooNew;
-
-      if (stability) {
-        for (final MapEntry(key: otherVersion, value: otherStatus)
-            in statusMap.entries) {
-          if (otherVersion > version) {
-            final otherPublished = otherStatus.published;
-            if (otherPublished == null) {
-              // If a newer version has no published date, it is considered
-              // "too new" and thus breaks stability of older versions.
-              return CooldownBlockReason.unstable;
-            }
-            final diff = otherPublished.difference(published);
-            // We only care if the newer version was published *after* this
-            // version (i.e., diff >= Duration.zero).
-            //
-            // If the newer version was published *before* this version,
-            // diff is negative (which is always less than minAge). This can
-            // happen if we publish a backported patch version for an older
-            // release line long after a newer major version was already
-            // released.
-            //
-            // For example, if 2.0.0 was published 30 days ago, and we publish
-            // a backport 1.0.1 today (0 days ago), then:
-            //   pubDate(2.0.0) - published(1.0.1) = -30 days.
-            // Since -30 days < 7 days (minAge), 1.0.1 would be incorrectly
-            // blocked by stability without the diff >= 0 check.
-            if (diff >= Duration.zero && diff < minAge) {
-              return CooldownBlockReason.unstable;
-            }
-          }
-        }
-      }
     } else if (before case final before?) {
       if (published.isAfter(before)) return CooldownBlockReason.tooNew;
     }

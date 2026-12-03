@@ -12,7 +12,6 @@ import 'package:path/path.dart' as p;
 import 'package:pub/src/exit_codes.dart' as exit_codes;
 import 'package:pub/src/lock_file.dart';
 import 'package:pub/src/pubspec.dart';
-import 'package:pub/src/source.dart';
 import 'package:pub/src/source/hosted.dart';
 import 'package:pub/src/source/root.dart';
 import 'package:pub/src/system_cache.dart';
@@ -363,109 +362,6 @@ void main() {
       ]),
     );
   });
-  test(
-    'stability: true blocks version if newer release within window',
-    () async {
-      final server = await servePackages();
-      server.serve(
-        'foo',
-        '1.0.0',
-        published: DateTime.now().subtract(const Duration(days: 10)),
-      );
-      server.serve(
-        'foo',
-        '1.0.1',
-        published: DateTime.now().subtract(
-          const Duration(days: 8),
-        ), // Released 2 days after 1.0.0!
-      );
-
-      await d.dir(appPath, [
-        d.pubspec({
-          'name': 'myapp',
-          'environment': {'sdk': '^3.15.0'},
-          'dependencies': {'foo': '1.0.0'},
-          'policies': {
-            'cooldown': {'min_age': '7d', 'stability': true},
-          },
-        }),
-      ]).create();
-
-      await expectResolves(
-        error: contains(
-          'version 1.0.0 of foo is unstable (newer release within 7 days)',
-        ),
-      );
-    },
-  );
-
-  test('stability: true allows version if old enough and no '
-      'newer release within window', () async {
-    final server = await servePackages();
-    server.serve(
-      'foo',
-      '1.0.0',
-      published: DateTime.now().subtract(const Duration(days: 10)),
-    );
-    server.serve(
-      'foo',
-      '1.0.1',
-      published: DateTime.now().subtract(
-        const Duration(days: 2),
-      ), // Released 8 days after 1.0.0!
-    );
-
-    await d.dir(appPath, [
-      d.pubspec({
-        'name': 'myapp',
-        'environment': {'sdk': '^3.15.0'},
-        'dependencies': {'foo': '1.0.0'},
-        'policies': {
-          'cooldown': {'min_age': '7d', 'stability': true},
-        },
-      }),
-    ]).create();
-
-    await expectResolves(result: {'foo': '1.0.0'});
-  });
-
-  test('stability: true does not block version if newer release '
-      'was published before this version', () async {
-    final server = await servePackages();
-    server.serve(
-      'foo',
-      '1.0.0',
-      published: DateTime.now().subtract(const Duration(days: 20)),
-    );
-    // A newer version 2.0.0 is published.
-    server.serve(
-      'foo',
-      '2.0.0',
-      published: DateTime.now().subtract(const Duration(days: 15)),
-    );
-    // A patch/backport version 1.0.1 is published *after* 2.0.0
-    // (e.g. 10 days ago).
-    // 1.0.1 is older than 7 days (min_age), and 2.0.0 was published
-    // *before* 1.0.1, so stability shouldn't block 1.0.1.
-    server.serve(
-      'foo',
-      '1.0.1',
-      published: DateTime.now().subtract(const Duration(days: 10)),
-    );
-
-    await d.dir(appPath, [
-      d.pubspec({
-        'name': 'myapp',
-        'environment': {'sdk': '^3.15.0'},
-        'dependencies': {'foo': '1.0.1'},
-        'policies': {
-          'cooldown': {'min_age': '7d', 'stability': true},
-        },
-      }),
-    ]).create();
-
-    await expectResolves(result: {'foo': '1.0.1'});
-  });
 
   test('cooldown policy does not apply to non-hosted packages '
       '(e.g. path dependencies)', () async {
@@ -612,48 +508,6 @@ void main() {
       args: ['get'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.15.0'},
       error: contains('"before" must be a UTC timestamp in ISO 8601 format'),
-      exitCode: 65,
-    );
-  });
-
-  test('fails when stability is used with before', () async {
-    await d.dir(appPath, [
-      d.pubspec({
-        'name': 'myapp',
-        'environment': {'sdk': '^3.15.0'},
-        'policies': {
-          'cooldown': {'before': '2026-05-28T12:00:00Z', 'stability': true},
-        },
-      }),
-    ]).create();
-
-    await runPub(
-      args: ['get'],
-      environment: {'_PUB_TEST_SDK_VERSION': '3.15.0'},
-      error: contains(
-        '"stability" is only supported when "min_age" is specified.',
-      ),
-      exitCode: 65,
-    );
-  });
-
-  test('fails when stability: false is used with before', () async {
-    await d.dir(appPath, [
-      d.pubspec({
-        'name': 'myapp',
-        'environment': {'sdk': '^3.15.0'},
-        'policies': {
-          'cooldown': {'before': '2026-05-28T12:00:00Z', 'stability': false},
-        },
-      }),
-    ]).create();
-
-    await runPub(
-      args: ['get'],
-      environment: {'_PUB_TEST_SDK_VERSION': '3.15.0'},
-      error: contains(
-        '"stability" is only supported when "min_age" is specified.',
-      ),
       exitCode: 65,
     );
   });
@@ -918,62 +772,6 @@ policies:
   });
 
   test(
-    'pub get report and outdated flag latest stable blocked by stability',
-    () async {
-      final server = await servePackages();
-      server.serve(
-        'foo',
-        '1.0.0',
-        published: DateTime.now().subtract(const Duration(days: 30)),
-      );
-      server.serve(
-        'foo',
-        '1.0.1',
-        published: DateTime.now().subtract(const Duration(days: 15)),
-      );
-      // Newer prerelease published 1 day after 1.0.1 breaks 1.0.1's stability.
-      server.serve(
-        'foo',
-        '1.0.2-dev.1',
-        published: DateTime.now().subtract(const Duration(days: 14)),
-      );
-
-      await d.dir(appPath, [
-        d.pubspec({
-          'name': 'myapp',
-          'environment': {'sdk': '^3.15.0'},
-          'dependencies': {'foo': '^1.0.0'},
-          'policies': {
-            'cooldown': {'min_age': '7d', 'stability': true},
-          },
-        }),
-      ]).create();
-
-      await runPub(
-        args: ['get'],
-        environment: {'_PUB_TEST_SDK_VERSION': '3.15.0'},
-        output: allOf([
-          contains('foo 1.0.0'),
-          contains('(1.0.1 available (blocked by cooldown))'),
-        ]),
-      );
-
-      await runPub(
-        args: ['outdated'],
-        environment: {'_PUB_TEST_SDK_VERSION': '3.15.0'},
-        output: allOf([
-          contains('foo'),
-          contains('1.0.0'),
-          contains('1.0.1'),
-          contains(
-            'Version 1.0.1 is considered unstable by the cooldown policy.',
-          ),
-        ]),
-      );
-    },
-  );
-
-  test(
     'reports accurate reason when all versions lack publication date',
     () async {
       final server = await servePackages();
@@ -1012,7 +810,6 @@ policies:
     final policy = CooldownPolicy.minAge(
       minAge: const Duration(days: 7),
       exclude: exclude,
-      stability: true,
     );
     // Mutating the caller-supplied map does not affect the policy.
     exclude['foo'] = VersionConstraint.any;
@@ -1020,7 +817,6 @@ policies:
     final exactBoundary = now.subtract(const Duration(days: 7));
     final oneSecondTooNew = exactBoundary.add(const Duration(seconds: 1));
     final v100 = Version.parse('1.0.0');
-    final v101 = Version.parse('1.0.1');
 
     expect(policy.blockReason('foo', v100, exactBoundary, now: now), isNull);
     expect(
@@ -1034,21 +830,6 @@ policies:
     expect(
       policy.blockReason('exempt', v100, oneSecondTooNew, now: now),
       isNull,
-    );
-    expect(
-      policy.blockReason(
-        'foo',
-        v100,
-        now.subtract(const Duration(days: 10)),
-        now: now,
-        statusMap: {
-          v100: PackageStatus(
-            published: now.subtract(const Duration(days: 10)),
-          ),
-          v101: PackageStatus(published: now.subtract(const Duration(days: 8))),
-        },
-      ),
-      CooldownBlockReason.unstable,
     );
   });
 
