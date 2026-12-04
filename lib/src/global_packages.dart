@@ -164,13 +164,13 @@ class GlobalPackages {
   ///
   /// [url] is an optional custom pub server URL. If not null, the package to be
   /// activated will be fetched from this URL instead of the default pub URL.
-  Future<void> activateHosted(
+  Future<PackageId> activateHosted(
     PackageRange range,
     List<String>? executables, {
     required bool overwriteBinStubs,
     String? url,
   }) async {
-    await _installInCache(
+    return await _installInCache(
       range,
       executables,
       overwriteBinStubs: overwriteBinStubs,
@@ -267,8 +267,10 @@ class GlobalPackages {
 
   /// Installs the package [dep] and its dependencies into the system cache.
   ///
+  /// Returns the resolved [PackageId] for [dep].
+  ///
   /// If [silent] less logging will be printed.
-  Future<void> _installInCache(
+  Future<PackageId> _installInCache(
     PackageRange dep,
     List<String>? executables, {
     required bool overwriteBinStubs,
@@ -384,6 +386,7 @@ To recompile executables, first run `$topLevelProgram pub global deactivate $nam
       overwriteBinStubs: overwriteBinStubs,
     );
     if (!silent) log.message('Activated ${_formatPackage(id)}.');
+    return id;
   }
 
   /// Shows the user the currently active package with [name], if any.

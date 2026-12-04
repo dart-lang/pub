@@ -35,6 +35,17 @@ export 'src/solver/report.dart' show SolveReportMode;
 ///
 /// [progressGracePeriod] specifies the shared grace period before initial
 /// spinners are displayed.
+///
+/// [onGlobalTargetPackageResolved], if provided, is called by `pub global
+/// activate` (after resolution and activation succeed) and `pub global run`
+/// (after the active global package's lockfile is verified, regardless of the
+/// child executable's exit code) when the target package is hosted on the
+/// canonical public `https://pub.dev` repository.
+///
+/// It is never called for git, path, or custom/private hosted packages, nor for
+/// failed resolutions. When a version constraint was explicitly requested and
+/// is not `any`, `constraint` is its canonical `pub_semver` string form;
+/// otherwise it is `null`.
 Command<int> pubCommand({
   required bool Function() isVerbose,
   String category = '',
@@ -46,6 +57,12 @@ Command<int> pubCommand({
   StreamSink<List<int>>? stdout,
   StreamSink<List<int>>? stderr,
   http.Client? httpClient,
+  void Function({
+    required String package,
+    required String version,
+    String? constraint,
+  })?
+  onGlobalTargetPackageResolved,
 }) => withOverrides(
   () => PubEmbeddableCommand(
     isVerbose,
@@ -58,6 +75,7 @@ Command<int> pubCommand({
     stderr: stderr,
     httpClient: httpClient,
     progressGracePeriod: progressGracePeriod,
+    onGlobalTargetPackageResolved: onGlobalTargetPackageResolved,
   ),
   progressGracePeriod: progressGracePeriod,
   fileSystem: fileSystem,

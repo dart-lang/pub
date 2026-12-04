@@ -89,6 +89,12 @@ class GlobalRunCommand extends PubCommand {
 
     final vmArgs = vmArgsFromArgResults(argResults);
     final globalEntrypoint = await globals.find(package);
+    if (globalEntrypoint.isCachedGlobal) {
+      final id = globalEntrypoint.lockFile.packages[package];
+      if (id != null) {
+        reportGlobalTargetPackage(id);
+      }
+    }
     final exitCode = await globals.runExecutable(
       globalEntrypoint,
       Executable.adaptProgramName(package, executable),

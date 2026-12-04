@@ -18,6 +18,7 @@ import '../golden_file.dart';
 import '../test_pub.dart';
 import 'ensure_pubspec_resolved.dart';
 import 'get_executable_for_command.dart';
+import 'global_target_package.dart';
 
 const _commandRunner = 'tool/test-bin/pub_command_runner.dart';
 
@@ -403,6 +404,7 @@ main() {
 
   testEnsurePubspecResolved();
   testGetExecutableForCommand();
+  testGlobalTargetPackage();
 }
 
 String _filter(String input) {

@@ -155,6 +155,42 @@ class HostedSource extends CachedSource {
     return description is HostedDescription && isPubDevUrl(description.url);
   }
 
+  /// Returns `true` if [url] normalizes to the canonical public
+  /// `https://pub.dev` package repository root (including trailing slash,
+  /// default port `:443`, and legacy `https://pub.dartlang.org`, or
+  /// `_PUB_TEST_DEFAULT_HOSTED_URL` when running from tests), with no custom
+  /// path, query, fragment, or userinfo.
+  static bool isCanonicalPubDevUrl(String url) {
+    final Uri parsedUrl;
+    try {
+      parsedUrl = validateAndNormalizeHostedUrl(url);
+    } on FormatException {
+      return false;
+    }
+    if (runningFromTest &&
+        platform.environment['_PUB_TEST_DEFAULT_HOSTED_URL'] != null) {
+      final Uri testDefaultUrl;
+      try {
+        testDefaultUrl = validateAndNormalizeHostedUrl(
+          platform.environment['_PUB_TEST_DEFAULT_HOSTED_URL']!,
+        );
+      } on FormatException {
+        return false;
+      }
+      return parsedUrl == testDefaultUrl;
+    }
+    return parsedUrl == Uri.parse(pubDevUrl);
+  }
+
+  /// Returns `true` if [id] is a hosted package from the canonical public
+  /// `https://pub.dev` repository.
+  static bool isCanonicalPubDevPackage(PackageId id) {
+    final description = id.description.description;
+    return description is HostedDescription &&
+        description.packageName == id.name &&
+        isCanonicalPubDevUrl(description.url);
+  }
+
   /// Gets the default URL for the package server for hosted dependencies.
   late final String defaultUrl = () {
     // Changing this to pub.dev raises the following concerns:

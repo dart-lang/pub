@@ -61,6 +61,12 @@ class PubEmbeddableCommand extends PubCommand implements PubTopLevel {
   final StreamSink<List<int>>? stderr;
   final http.Client? httpClient;
   final ProgressGracePeriod? progressGracePeriod;
+  final void Function({
+    required String package,
+    required String version,
+    String? constraint,
+  })?
+  onGlobalTargetPackageResolved;
 
   PubEmbeddableCommand(
     this.isVerbose,
@@ -73,6 +79,7 @@ class PubEmbeddableCommand extends PubCommand implements PubTopLevel {
     this.stderr,
     this.httpClient,
     this.progressGracePeriod,
+    this.onGlobalTargetPackageResolved,
   }) : super() {
     // This flag was never honored in the embedding but since it was accepted we
     // leave it as a hidden flag to avoid breaking clients that pass it.
