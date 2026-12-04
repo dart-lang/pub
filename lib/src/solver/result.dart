@@ -10,7 +10,9 @@ import '../log.dart' as log;
 import '../package.dart';
 import '../package_name.dart';
 import '../pubspec.dart';
+import '../sigstore/lockfile_policy.dart';
 import '../source/cached.dart';
+import '../source/hosted.dart';
 import '../system_cache.dart';
 
 /// The result of a successful version resolution.
@@ -78,6 +80,65 @@ class SolveResult {
     );
     // Invariant: the content-hashes in PUB_CACHE matches those provided by the
     // server.
+
+    // Enforce provenance continuity against previously locked versions.
+    //
+    // A package whose previously locked version declared `provenance: true`
+    // in its pubspec.yaml (bound by `sha256` in `pubspec.lock`) or was
+    // attested in the local cache must remain attested when upgrading to a
+    // newer version, and logs a warning if its provenance repository changes.
+    await Future.wait(
+      resolvedPackageIds.map((id) async {
+        final currentDesc = id.description;
+        if (currentDesc is! ResolvedHostedDescription) return;
+
+        final prevId = _previousLockFile.packages[id.name];
+        if (prevId == null || prevId.version == id.version) return;
+        final prevDesc = prevId.description;
+        if (prevDesc is! ResolvedHostedDescription) return;
+        if (prevDesc.description.url != currentDesc.description.url) return;
+
+        final hosted = HostedSource.instance;
+        final prevCachedProvenance = hosted.provenanceFromCache(prevId, cache);
+        final prevPubspec = await hosted.readLockedPubspec(prevId, cache);
+        final prevDeclaredProvenance = prevPubspec?.provenance ?? false;
+
+        if (!prevDeclaredProvenance && prevCachedProvenance == null) {
+          return;
+        }
+
+        final prevRepository =
+            prevCachedProvenance ??
+            (prevPubspec?.fields['repository'] is String
+                ? prevPubspec!.fields['repository'] as String
+                : null);
+
+        final currentRepo = hosted.provenanceFromCache(id, cache);
+        final currentVerified =
+            currentRepo != null
+                ? ProvenanceInfo(repository: currentRepo)
+                : null;
+
+        // Allow downgrading to older (potentially pre-attestation) versions,
+        // while still warning if both versions are attested from different
+        // repositories.
+        if (id.version < prevId.version && currentVerified == null) {
+          return;
+        }
+
+        ProvenancePolicy.check(
+          package: id.name,
+          version: id.version,
+          verified: currentVerified,
+          expectation: PreviousLockfileProvenance(
+            previousVersion: prevId.version,
+            repository: prevRepository,
+          ),
+          repositoryUrl: currentDesc.description.url,
+          onRepositoryChange: log.warning,
+        );
+      }),
+    );
 
     // Don't factor in overridden dependencies' SDK constraints, because we'll
     // accept those packages even if their constraints don't match.
