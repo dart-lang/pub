@@ -1116,5 +1116,40 @@ dependencies:
         expectedContains: 'Unknown key "someOtherProperty" in description.',
       );
     });
+
+    group('provenance', () {
+      test('defaults to false when omitted', () {
+        final pubspec = Pubspec.parse(
+          'name: foo',
+          sources,
+          containingDescription: ResolvedRootDescription.fromDir('.'),
+        );
+        expect(pubspec.provenance, isFalse);
+      });
+
+      test('parses true and false', () {
+        final withProvenance = Pubspec.parse(
+          'name: foo\nprovenance: true',
+          sources,
+          containingDescription: ResolvedRootDescription.fromDir('.'),
+        );
+        expect(withProvenance.provenance, isTrue);
+
+        final withoutProvenance = Pubspec.parse(
+          'name: foo\nprovenance: false',
+          sources,
+          containingDescription: ResolvedRootDescription.fromDir('.'),
+        );
+        expect(withoutProvenance.provenance, isFalse);
+      });
+
+      test('throws if provenance is not a boolean', () {
+        expectPubspecException(
+          'name: foo\nprovenance: "yes"',
+          (pubspec) => pubspec.provenance,
+          expectedContains: '"provenance" field must be a boolean',
+        );
+      });
+    });
   });
 }

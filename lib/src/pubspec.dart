@@ -537,6 +537,7 @@ environment:
     () => dependencies,
     () => devDependencies,
     () => publishTo,
+    () => provenance,
     () => executables,
     () => falseSecrets,
     () => sdkConstraints,

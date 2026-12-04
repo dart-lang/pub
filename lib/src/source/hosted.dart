@@ -29,6 +29,7 @@ import '../path.dart';
 import '../platform_info.dart';
 import '../pubspec.dart';
 import '../rate_limited_scheduler.dart';
+import '../sigstore/verifier.dart';
 import '../source.dart';
 import '../system_cache.dart';
 import '../utils.dart';
@@ -443,12 +444,18 @@ class HostedSource extends CachedSource {
         isRetracted: retracted,
         advisoriesUpdated: advisoriesDate,
       );
+      final slsaLevelField = map['slsa_level'];
+      if (slsaLevelField != null && slsaLevelField is! int) {
+        throw FormatException('slsa_level must be an int', map);
+      }
+      final slsaLevel = slsaLevelField as int?;
       return HostedVersionInfo(
         pubspec.version,
         pubspec,
         Uri.parse(archiveUrl),
         status,
         parsedContentHash,
+        slsaLevel: slsaLevel,
       );
     }).toList();
   }
@@ -1310,6 +1317,33 @@ class HostedSource extends CachedSource {
     }
     if (dirExists(packageDir)) {
       contentHash ??= sha256FromCache(id, cache);
+      if (!cache.isOffline &&
+          contentHash != null &&
+          provenanceFromCache(id, cache) == null) {
+        final extractedPubspec = _tryReadExtractedPubspec(packageDir, cache);
+        final slsaLevel = versionInfo?.slsaLevel;
+        if (slsaLevel != null || (extractedPubspec?.provenance ?? false)) {
+          final description = id.description.description as HostedDescription;
+          final attestationJson = await _fetchAttestation(
+            id,
+            description,
+            cache,
+          );
+          final verifiedProvenance = _verifyAttestation(
+            id,
+            description,
+            cache,
+            attestationJson: attestationJson,
+            archiveSha256: contentHash,
+            extractedPath: packageDir,
+            slsaLevel: slsaLevel,
+            extractedPubspec: extractedPubspec,
+          );
+          if (verifiedProvenance != null) {
+            writeProvenance(id, cache, verifiedProvenance);
+          }
+        }
+      }
     } else {
       didUpdate = true;
       if (cache.isOffline) {
@@ -1378,6 +1412,41 @@ class HostedSource extends CachedSource {
       log.fine('Bad content-hash in cache: $e, ignoring cache entry');
       return null;
     }
+  }
+
+  /// Parallel to `hosted-hashes` there is a `hosted-provenance` directory with
+  /// a stored provenance repository URL of all downloaded packages.
+  String provenancePath(PackageId id, SystemCache cache) {
+    final description = id.description.description;
+    if (description is! HostedDescription) {
+      throw ArgumentError('Wrong source');
+    }
+    final rootDir = cache.rootDir;
+
+    final serverDir = _urlToDirectory(description.url);
+    return p.join(
+      rootDir,
+      'hosted-provenance',
+      serverDir,
+      '${id.name}-${id.version}.provenance',
+    );
+  }
+
+  /// Loads the provenance repository at `provenancePath(id)`.
+  String? provenanceFromCache(PackageId id, SystemCache cache) {
+    try {
+      final text = readTextFile(provenancePath(id, cache)).trim();
+      return text.isEmpty ? null : text;
+    } on io.IOException {
+      return null;
+    }
+  }
+
+  /// Writes the verified provenance repository for [id] in the cache.
+  void writeProvenance(PackageId id, SystemCache cache, String provenance) {
+    final path = provenancePath(id, cache);
+    ensureDir(p.dirname(path));
+    writeTextFile(path, provenance);
   }
 
   /// Re-downloads all packages that have been previously downloaded into the
@@ -1619,7 +1688,8 @@ class HostedSource extends CachedSource {
       );
     }
 
-    late final Uint8List contentHash;
+    Uint8List? contentHash;
+
     final archiveUrl = versionInfo.archiveUrl;
     log.io('Get package from $archiveUrl.');
     log.fine('Downloading ${log.bold(id.name)} ${id.version}...');
@@ -1654,8 +1724,9 @@ This indicates a problem on the package repository: `${description.url}`.
 See $contentHashesDocumentationUrl.
 ''');
         }
-        contentHash = Uint8List.fromList(actualHash.bytes);
-        writeHash(id, cache, contentHash);
+        final hash = Uint8List.fromList(actualHash.bytes);
+        contentHash = hash;
+        writeHash(id, cache, hash);
       }
 
       // It is important that we do not compare against id.description.sha256,
@@ -1709,8 +1780,191 @@ See $contentHashesDocumentationUrl.
       } on FormatException catch (e) {
         dataError('Failed to extract `$archivePath`: ${e.message}.');
       }
-      return contentHash;
+
+      // Read the pubspec inside the archive (which is covered by the archive's
+      // sha256). Attestations are fetched whenever the repository reports
+      // `slsa_level` OR the archive's own pubspec declares `provenance: true`,
+      // so a compromised server cannot skip verification by omitting
+      // `slsa_level`.
+      final extractedPubspec = _tryReadExtractedPubspec(destPath, cache);
+      final slsaLevel = versionInfo.slsaLevel;
+      if (slsaLevel != null || (extractedPubspec?.provenance ?? false)) {
+        final attestationJson = await _fetchAttestation(id, description, cache);
+        final verifiedProvenance = _verifyAttestation(
+          id,
+          description,
+          cache,
+          attestationJson: attestationJson,
+          archiveSha256: contentHash!,
+          extractedPath: destPath,
+          slsaLevel: slsaLevel,
+          extractedPubspec: extractedPubspec,
+        );
+        if (verifiedProvenance != null) {
+          writeProvenance(id, cache, verifiedProvenance);
+        }
+      }
+      return contentHash!;
     });
+  }
+
+  /// Tries to read and parse `pubspec.yaml` from an extracted package
+  /// directory [extractedPath], returning `null` if it cannot be read or
+  /// parsed.
+  Pubspec? _tryReadExtractedPubspec(String extractedPath, SystemCache cache) {
+    final pubspecPath = p.join(extractedPath, 'pubspec.yaml');
+    try {
+      return Pubspec.parse(
+        readTextFile(pubspecPath),
+        cache.sources,
+        containingDescription: ResolvedRootDescription.fromDir('.'),
+      );
+    } on Exception {
+      return null;
+    }
+  }
+
+  /// Fetches the Sigstore attestation of [id] from the package repository, or
+  /// returns `null` if the repository serves none (`404`).
+  ///
+  /// This is a separate request from the archive download with its own
+  /// retries: a failing attestation endpoint must neither re-download the
+  /// archive on every attempt nor be reported as a failure to find the
+  /// package.
+  Future<String?> _fetchAttestation(
+    PackageId id,
+    HostedDescription description,
+    SystemCache cache,
+  ) async {
+    final attestationUri = Uri.parse(
+      description.url,
+    ).resolve('api/packages/${id.name}/versions/${id.version}/attestation');
+    try {
+      return await withAuthenticatedClient(cache, Uri.parse(description.url), (
+        client,
+      ) async {
+        return await retryForHttp('fetching "$attestationUri"', () async {
+          try {
+            final request = http.Request('GET', attestationUri);
+            return (await client.fetch(request)).body;
+          } on PubHttpResponseException catch (e) {
+            if (e.response.statusCode == HttpStatus.notFound) {
+              log.fine(
+                'No attestation served for ${id.name}-${id.version} '
+                'at $attestationUri.',
+              );
+              return null;
+            }
+            // Do not swallow errors here: an unverified package must not be
+            // the result of a failed request. Intermittent failures are
+            // retried by [retryForHttp].
+            rethrow;
+          }
+        });
+      });
+    } on Exception catch (e) {
+      // `PubHttpException` after the retries are exhausted, or an
+      // `AuthenticationException` for a `401`/`403` from the endpoint.
+      if (e is! PubHttpException && e is! AuthenticationException) rethrow;
+      throw PackageIntegrityException('''
+Failed to fetch the attestation of ${id.name}-${id.version} from `$attestationUri`:
+${e is PubHttpException ? e.message : e}
+
+This indicates a problem on the package repository `${description.url}`, or
+with a proxy in front of it that does not forward attestation requests.
+''');
+    }
+  }
+
+  /// Verifies [attestationJson] against the archive with the sha256 digest
+  /// [archiveSha256], which has been extracted to [extractedPath], and returns
+  /// the repository the package was built from.
+  ///
+  /// Returns `null` if the package is not attested, and throws if it should
+  /// have been.
+  String? _verifyAttestation(
+    PackageId id,
+    HostedDescription description,
+    SystemCache cache, {
+    required String? attestationJson,
+    required Uint8List archiveSha256,
+    required String extractedPath,
+    required int? slsaLevel,
+    Pubspec? extractedPubspec,
+  }) {
+    final Pubspec? pubspec;
+    if (extractedPubspec != null) {
+      pubspec = extractedPubspec;
+    } else if (attestationJson != null) {
+      // The `repository` of the version listing is served by the package
+      // repository and therefore not trustworthy. The pubspec inside the
+      // archive is covered by the attested digest.
+      final pubspecPath = p.join(extractedPath, 'pubspec.yaml');
+      try {
+        pubspec = Pubspec.parse(
+          readTextFile(pubspecPath),
+          cache.sources,
+          containingDescription: ResolvedRootDescription.fromDir('.'),
+        );
+      } on Exception catch (e) {
+        throw PackageIntegrityException('''
+Could not read the pubspec of the attested archive for ${id.name}-${id.version}: $e
+
+This indicates a problem on the package repository: `${description.url}`.
+''');
+      }
+    } else {
+      pubspec = null;
+    }
+    final declaredRepository = pubspec?.fields['repository']?.toString();
+    final expectation =
+        (pubspec?.provenance ?? false)
+            ? PubspecProvenance(repository: declaredRepository)
+            : null;
+
+    AttestationVerificationResult? result;
+    if (attestationJson != null) {
+      result = PubAttestationVerifier(cache: cache).verify(
+        packageName: id.name,
+        packageVersion: id.version,
+        archiveSha256: archiveSha256,
+        bundleJson: attestationJson,
+        declaredPackageName: pubspec!.name,
+        declaredPackageVersion: pubspec.version,
+        expectedRepository: declaredRepository,
+      );
+      if (!result.isValid) {
+        throw PackageIntegrityException('''
+Downloaded archive for ${id.name}-${id.version} failed Sigstore attestation verification:
+${result.errors.map((e) => '  * $e').join('\n')}
+
+This indicates a problem on the package repository: `${description.url}`.
+''');
+      }
+      log.fine(
+        'Verified Sigstore attestation for ${id.name}-${id.version} '
+        'from repository ${result.repository}.',
+      );
+    } else if (slsaLevel != null && expectation == null) {
+      throw PackageIntegrityException('''
+The package repository reports that ${id.name}-${id.version} has SLSA level $slsaLevel,
+but served no attestation for it.
+
+This indicates a problem on the package repository: `${description.url}`.
+''');
+    }
+
+    // Throws if `provenance: true` was declared in pubspec.yaml and no
+    // attestation was served, and warns if the repository disagrees.
+    ProvenancePolicy.check(
+      package: id.name,
+      version: id.version,
+      verified: result?.provenance,
+      expectation: expectation,
+      repositoryUrl: description.url,
+      onRepositoryChange: log.warning,
+    );
+    return result?.repository;
   }
 
   /// Writes the contenthash for [id] in the cache.
@@ -2062,14 +2316,16 @@ class HostedVersionInfo {
   /// The sha256 digest of the archive according to the package-repository.
   final Uint8List? archiveSha256;
   final PackageStatus status;
+  final int? slsaLevel;
 
   HostedVersionInfo(
     this.version,
     this.pubspec,
     this.archiveUrl,
     this.status,
-    this.archiveSha256,
-  );
+    this.archiveSha256, {
+    this.slsaLevel,
+  });
 }
 
 /// Information about a security advisory affecting a package. The information
