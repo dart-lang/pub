@@ -64,6 +64,15 @@ void main() {
 
       await expectValidationDeprecated(pubspecField);
     });
+
+    test('has provenance: true with a repository URL', () async {
+      final pkg = packageMap('test_pkg', '1.0.0');
+      pkg['repository'] = 'https://github.com/dart-lang/test_pkg';
+      pkg['provenance'] = true;
+      await d.dir(appPath, [d.pubspec(pkg)]).create();
+
+      await expectValidationDeprecated(pubspecField);
+    });
   });
 
   group('should warn if a package', () {
@@ -149,6 +158,14 @@ void main() {
     test('has invalid executables mapping to a number', () async {
       final pkg = packageMap('test_pkg', '1.0.0');
       pkg['executables'] = <String, dynamic>{'test_pkg': 33};
+      await d.dir(appPath, [d.pubspec(pkg)]).create();
+
+      await expectValidationDeprecated(pubspecField, errors: isNotEmpty);
+    });
+
+    test('has provenance: true without a repository field', () async {
+      final pkg = packageMap('test_pkg', '1.0.0');
+      pkg['provenance'] = true;
       await d.dir(appPath, [d.pubspec(pkg)]).create();
 
       await expectValidationDeprecated(pubspecField, errors: isNotEmpty);

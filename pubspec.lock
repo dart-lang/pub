@@ -373,8 +373,8 @@ packages:
     dependency: "direct main"
     description:
       path: "pkgs/sigstore"
-      ref: "233e5ab23f23ec1ff52f79a39efb77db74d5c73d"
-      resolved-ref: "233e5ab23f23ec1ff52f79a39efb77db74d5c73d"
+      ref: "76fb61c739ed8bcb126ae6cd094a2bf036924a59"
+      resolved-ref: "76fb61c739ed8bcb126ae6cd094a2bf036924a59"
       url: "https://github.com/dart-lang/tools.git"
     source: git
     version: "0.2.5-wip"

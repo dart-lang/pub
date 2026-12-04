@@ -258,10 +258,6 @@ class HostedSource extends CachedSource {
     if (sha256 != null && sha256 is! String) {
       throw const FormatException('The sha256 should be a string.');
     }
-    final provenance = description['provenance'];
-    if (provenance != null && provenance is! String) {
-      throw const FormatException('The provenance should be a string.');
-    }
     final foundName = description['name'];
     if (foundName is! String) {
       throw const FormatException('The name should be a string.');
@@ -275,7 +271,6 @@ class HostedSource extends CachedSource {
       ResolvedHostedDescription(
         HostedDescription(name, url),
         sha256: _parseContentHash(sha256 as String?),
-        provenance: provenance as String?,
       ),
     );
   }
@@ -1320,12 +1315,35 @@ class HostedSource extends CachedSource {
         contentHash = hashFromCache;
       }
     }
-    final String? provenance;
     if (dirExists(packageDir)) {
       contentHash ??= sha256FromCache(id, cache);
-      provenance =
-          (id.description as ResolvedHostedDescription).provenance ??
-          provenanceFromCache(id, cache);
+      if (!cache.isOffline &&
+          contentHash != null &&
+          provenanceFromCache(id, cache) == null) {
+        final extractedPubspec = _tryReadExtractedPubspec(packageDir, cache);
+        final slsaLevel = versionInfo?.slsaLevel;
+        if (slsaLevel != null || (extractedPubspec?.provenance ?? false)) {
+          final description = id.description.description as HostedDescription;
+          final attestationJson = await _fetchAttestation(
+            id,
+            description,
+            cache,
+          );
+          final verifiedProvenance = _verifyAttestation(
+            id,
+            description,
+            cache,
+            attestationJson: attestationJson,
+            archiveSha256: contentHash,
+            extractedPath: packageDir,
+            slsaLevel: slsaLevel,
+            extractedPubspec: extractedPubspec,
+          );
+          if (verifiedProvenance != null) {
+            writeProvenance(id, cache, verifiedProvenance);
+          }
+        }
+      }
     } else {
       didUpdate = true;
       if (cache.isOffline) {
@@ -1334,17 +1352,13 @@ class HostedSource extends CachedSource {
           'Try again without --offline.',
         );
       }
-      final (hash, prov) = await _downloadAtomically(id, packageDir, cache);
-      contentHash = hash;
-      provenance = prov;
+      contentHash = await _downloadAtomically(id, packageDir, cache);
     }
     return DownloadPackageResult(
       PackageId(
         id.name,
         id.version,
-        (id.description as ResolvedHostedDescription)
-            .withSha256(contentHash)
-            .withProvenance(provenance),
+        (id.description as ResolvedHostedDescription).withSha256(contentHash),
       ),
       didUpdate: didUpdate,
     );
@@ -1428,104 +1442,11 @@ class HostedSource extends CachedSource {
     }
   }
 
-  /// Writes the verified provenance repository for [id] in the cache, and
-  /// records that the package is attested from [id]'s version on (see
-  /// [packageProvenancePath]).
+  /// Writes the verified provenance repository for [id] in the cache.
   void writeProvenance(PackageId id, SystemCache cache, String provenance) {
     final path = provenancePath(id, cache);
     ensureDir(p.dirname(path));
     writeTextFile(path, provenance);
-
-    final description = id.description.description as HostedDescription;
-    final previous = packageProvenanceFromCache(description, cache);
-    // The lowest attested version seen: a version attested later than a
-    // higher one lowers the threshold, it never raises it.
-    final since =
-        previous != null && previous.since < id.version
-            ? previous.since
-            : id.version;
-    final packagePath = packageProvenancePath(description, cache);
-    ensureDir(p.dirname(packagePath));
-    writeTextFile(
-      packagePath,
-      jsonEncode({'repository': provenance, 'since': since.toString()}),
-    );
-  }
-
-  /// Next to the per-version provenance files there is a per-package file
-  /// recording the repository the package was last attested from, and the
-  /// lowest version an attestation was verified for.
-  ///
-  /// Whether an archive is verified must not be decided by the package
-  /// repository alone: a compromised repository could simply stop reporting
-  /// `slsa_level` for a package. Once an attestation has been verified for a
-  /// version of a package, one is expected for that version and every later
-  /// one. Earlier versions may predate the first attested version and stay
-  /// installable, so that `dart pub downgrade`, an older pin in another
-  /// project and `dart pub cache repair` keep working.
-  ///
-  /// Package names cannot contain `-`, so this never collides with the
-  /// `<name>-<version>.provenance` files.
-  String packageProvenancePath(
-    HostedDescription description,
-    SystemCache cache,
-  ) {
-    return p.join(
-      cache.rootDir,
-      'hosted-provenance',
-      _urlToDirectory(description.url),
-      '${description.packageName}.provenance',
-    );
-  }
-
-  /// Loads what [packageProvenancePath] records for the package described by
-  /// [description], or `null` if no attestation was verified for it on this
-  /// machine (or the record cannot be read).
-  ({String repository, Version since})? packageProvenanceFromCache(
-    HostedDescription description,
-    SystemCache cache,
-  ) {
-    final path = packageProvenancePath(description, cache);
-    final String text;
-    try {
-      text = readTextFile(path);
-    } on io.IOException {
-      return null;
-    }
-    try {
-      final json = jsonDecode(text);
-      if (json case {
-        'repository': final String repository,
-        'since': final String since,
-      } when repository.isNotEmpty) {
-        return (repository: repository, since: Version.parse(since));
-      }
-    } on FormatException {
-      // Fall through.
-    }
-    log.fine('Ignoring malformed provenance record at $path.');
-    return null;
-  }
-
-  /// Why an attestation is expected for [id], if it is: because `pubspec.lock`
-  /// records a verified provenance for this version, or because one was
-  /// verified for this or an earlier version of the package on this machine.
-  AttestationExpectation? attestationExpectation(
-    PackageId id,
-    SystemCache cache,
-  ) {
-    final description = id.description as ResolvedHostedDescription;
-    final locked = description.provenance;
-    if (locked != null) return LockedProvenance(locked);
-    final previous = packageProvenanceFromCache(description.description, cache);
-    if (previous != null && id.version >= previous.since) {
-      return PreviouslyAttested(
-        repository: previous.repository,
-        since: previous.since,
-        path: packageProvenancePath(description.description, cache),
-      );
-    }
-    return null;
   }
 
   /// Re-downloads all packages that have been previously downloaded into the
@@ -1714,19 +1635,18 @@ class HostedSource extends CachedSource {
   /// `$server/packages/$package/versions/$version.tar.gz` where server comes
   /// from `id.description`.
   ///
-  /// Returns the content-hash and verified provenance repository of the
-  /// downloaded archive.
-  Future<(Uint8List, String?)> _downloadAtomically(
+  /// Returns the content-hash of the downloaded archive.
+  Future<Uint8List> _downloadAtomically(
     PackageId id,
     String destPath,
     SystemCache cache,
   ) async {
     final tempDir = cache.createTempDir();
     try {
-      final result = await _downloadAndExtract(id, tempDir, cache);
+      final contentHash = await _downloadAndExtract(id, tempDir, cache);
       ensureDir(p.dirname(destPath));
       tryRenameDir(tempDir, destPath);
-      return result;
+      return contentHash;
     } catch (e) {
       deleteEntry(tempDir);
       rethrow;
@@ -1735,9 +1655,8 @@ class HostedSource extends CachedSource {
 
   /// Downloads the archive for [id] and extracts it to [destPath].
   ///
-  /// Returns the content-hash and verified provenance repository of the
-  /// downloaded archive.
-  Future<(Uint8List, String?)> _downloadAndExtract(
+  /// Returns the content-hash of the downloaded archive.
+  Future<Uint8List> _downloadAndExtract(
     PackageId id,
     String destPath,
     SystemCache cache,
@@ -1770,15 +1689,6 @@ class HostedSource extends CachedSource {
     }
 
     Uint8List? contentHash;
-    String? attestationJson;
-
-    // Attestations are fetched when the repository says there is one, but also
-    // when the lockfile records one for this version or one has been verified
-    // for the package on this machine: the repository must not be able to skip
-    // verification by simply not reporting `slsa_level`.
-    final expectation = attestationExpectation(id, cache);
-    final expectAttestation =
-        versionInfo.slsaLevel != null || expectation != null;
 
     final archiveUrl = versionInfo.archiveUrl;
     log.io('Get package from $archiveUrl.');
@@ -1865,34 +1775,53 @@ See $contentHashesDocumentationUrl.
         _throwFriendlyError(error, stackTrace, id.name, description.url);
       }
 
-      // Fetch the Sigstore attestation. It is verified below, once the archive
-      // has been extracted and we can read the `repository` field of the
-      // pubspec it contains.
-      if (expectAttestation) {
-        attestationJson = await _fetchAttestation(id, description, cache);
-      }
-
       try {
         await extractTarGz(readBinaryFileAsStream(archivePath), destPath);
       } on FormatException catch (e) {
         dataError('Failed to extract `$archivePath`: ${e.message}.');
       }
 
-      final verifiedProvenance = _verifyAttestation(
-        id,
-        description,
-        cache,
-        attestationJson: attestationJson,
-        archiveSha256: contentHash!,
-        extractedPath: destPath,
-        slsaLevel: versionInfo.slsaLevel,
-        expectation: expectation,
-      );
-      if (verifiedProvenance != null) {
-        writeProvenance(id, cache, verifiedProvenance);
+      // Read the pubspec inside the archive (which is covered by the archive's
+      // sha256). Attestations are fetched whenever the repository reports
+      // `slsa_level` OR the archive's own pubspec declares `provenance: true`,
+      // so a compromised server cannot skip verification by omitting
+      // `slsa_level`.
+      final extractedPubspec = _tryReadExtractedPubspec(destPath, cache);
+      final slsaLevel = versionInfo.slsaLevel;
+      if (slsaLevel != null || (extractedPubspec?.provenance ?? false)) {
+        final attestationJson = await _fetchAttestation(id, description, cache);
+        final verifiedProvenance = _verifyAttestation(
+          id,
+          description,
+          cache,
+          attestationJson: attestationJson,
+          archiveSha256: contentHash!,
+          extractedPath: destPath,
+          slsaLevel: slsaLevel,
+          extractedPubspec: extractedPubspec,
+        );
+        if (verifiedProvenance != null) {
+          writeProvenance(id, cache, verifiedProvenance);
+        }
       }
-      return (contentHash!, verifiedProvenance);
+      return contentHash!;
     });
+  }
+
+  /// Tries to read and parse `pubspec.yaml` from an extracted package
+  /// directory [extractedPath], returning `null` if it cannot be read or
+  /// parsed.
+  Pubspec? _tryReadExtractedPubspec(String extractedPath, SystemCache cache) {
+    final pubspecPath = p.join(extractedPath, 'pubspec.yaml');
+    try {
+      return Pubspec.parse(
+        readTextFile(pubspecPath),
+        cache.sources,
+        containingDescription: ResolvedRootDescription.fromDir('.'),
+      );
+    } on Exception {
+      return null;
+    }
   }
 
   /// Fetches the Sigstore attestation of [id] from the package repository, or
@@ -1961,15 +1890,16 @@ with a proxy in front of it that does not forward attestation requests.
     required Uint8List archiveSha256,
     required String extractedPath,
     required int? slsaLevel,
-    required AttestationExpectation? expectation,
+    Pubspec? extractedPubspec,
   }) {
-    AttestationVerificationResult? result;
-    if (attestationJson != null) {
+    final Pubspec? pubspec;
+    if (extractedPubspec != null) {
+      pubspec = extractedPubspec;
+    } else if (attestationJson != null) {
       // The `repository` of the version listing is served by the package
       // repository and therefore not trustworthy. The pubspec inside the
       // archive is covered by the attested digest.
       final pubspecPath = p.join(extractedPath, 'pubspec.yaml');
-      final Pubspec pubspec;
       try {
         pubspec = Pubspec.parse(
           readTextFile(pubspecPath),
@@ -1983,14 +1913,23 @@ Could not read the pubspec of the attested archive for ${id.name}-${id.version}:
 This indicates a problem on the package repository: `${description.url}`.
 ''');
       }
-      final declaredRepository = pubspec.fields['repository']?.toString();
+    } else {
+      pubspec = null;
+    }
+    final declaredRepository = pubspec?.fields['repository']?.toString();
+    final expectation =
+        (pubspec?.provenance ?? false)
+            ? PubspecProvenance(repository: declaredRepository)
+            : null;
 
+    AttestationVerificationResult? result;
+    if (attestationJson != null) {
       result = PubAttestationVerifier(cache: cache).verify(
         packageName: id.name,
         packageVersion: id.version,
         archiveSha256: archiveSha256,
         bundleJson: attestationJson,
-        declaredPackageName: pubspec.name,
+        declaredPackageName: pubspec!.name,
         declaredPackageVersion: pubspec.version,
         expectedRepository: declaredRepository,
       );
@@ -2006,7 +1945,7 @@ This indicates a problem on the package repository: `${description.url}`.
         'Verified Sigstore attestation for ${id.name}-${id.version} '
         'from repository ${result.repository}.',
       );
-    } else if (slsaLevel != null) {
+    } else if (slsaLevel != null && expectation == null) {
       throw PackageIntegrityException('''
 The package repository reports that ${id.name}-${id.version} has SLSA level $slsaLevel,
 but served no attestation for it.
@@ -2015,8 +1954,8 @@ This indicates a problem on the package repository: `${description.url}`.
 ''');
     }
 
-    // Throws if an attestation was expected and there is none, and warns if
-    // the package was built from another repository than expected.
+    // Throws if `provenance: true` was declared in pubspec.yaml and no
+    // attestation was served, and warns if the repository disagrees.
     ProvenancePolicy.check(
       package: id.name,
       version: id.version,
@@ -2333,43 +2272,30 @@ class ResolvedHostedDescription extends ResolvedDescription {
   ///   (will be null if the file doesn't exist for corrupt or legacy caches).
   final Uint8List? sha256;
 
-  /// The verified Sigstore provenance repository of the package, or null if
-  /// not signed or unknown.
-  final String? provenance;
-
   ResolvedHostedDescription(
     HostedDescription super.description, {
     required this.sha256,
-    this.provenance,
   });
 
   @override
   Object? serializeForLockfile({required String? containingDir}) {
     final hash = sha256;
-    final prov = provenance;
     return {
       'name': description.packageName,
       'url': description.url,
       if (hash != null) 'sha256': hexEncode(hash),
-      if (prov != null) 'provenance': prov,
     };
   }
 
   @override
-  // We do not include the sha256 or the provenance in the hashCode because of
-  // the equality semantics: a `null` value compares equal to any other value,
-  // so including them would break the hashCode/== contract.
+  // We do not include the sha256 in the hashCode because of the equality
+  // semantics.
   int get hashCode => description.hashCode;
 
   @override
   bool operator ==(Object other) {
     return other is ResolvedHostedDescription &&
         other.description == description &&
-        // A [provenance] of `null` means that we don't know the provenance
-        // yet. Therefore we have to assume it is equal to any known value.
-        (provenance == null ||
-            other.provenance == null ||
-            provenance == other.provenance) &&
         // A [sha256] of `null` means that we don't know the hash yet.
         // Therefore we have to assume it is equal to any known value.
         (sha256 == null ||
@@ -2378,25 +2304,7 @@ class ResolvedHostedDescription extends ResolvedDescription {
   }
 
   ResolvedHostedDescription withSha256(Uint8List? newSha256) =>
-      ResolvedHostedDescription(
-        description,
-        sha256: newSha256,
-        provenance: provenance,
-      );
-
-  /// Returns a description with [newProvenance] as its provenance.
-  ///
-  /// `null` clears a known provenance: the lockfile records what the download
-  /// established, and a package that was downloaded unverified must not keep
-  /// asserting a repository binding. (A download that lacks an attestation
-  /// the lockfile records fails instead, see
-  /// [HostedSource.attestationExpectation].)
-  ResolvedHostedDescription withProvenance(String? newProvenance) =>
-      ResolvedHostedDescription(
-        description,
-        sha256: sha256,
-        provenance: newProvenance,
-      );
+      ResolvedHostedDescription(description, sha256: newSha256);
 }
 
 /// Information about a package version retrieved from /api/packages/$package<

@@ -10,13 +10,11 @@ import 'package:pub_semver/pub_semver.dart';
 import 'package:test/test.dart';
 
 const _repository = 'https://github.com/mosuem/helpful';
-const _markerPath = '/pub-cache/hosted-provenance/pub.dev/helpful.provenance';
 
-final _locked = LockedProvenance(_repository);
-final _previouslyAttested = PreviouslyAttested(
+final _pubspecExpectation = PubspecProvenance(repository: _repository);
+final _previousLockExpectation = PreviousLockfileProvenance(
+  previousVersion: Version(0, 1, 3),
   repository: _repository,
-  since: Version(0, 1, 3),
-  path: _markerPath,
 );
 
 void check({
@@ -52,7 +50,7 @@ void main() {
   });
 
   test('accepts an attested package from the expected repository', () {
-    for (final expectation in [_locked, _previouslyAttested]) {
+    for (final expectation in [_pubspecExpectation, _previousLockExpectation]) {
       expect(
         () => check(
           verified: ProvenanceInfo(repository: _repository),
@@ -63,9 +61,9 @@ void main() {
     }
   });
 
-  test('rejects an unattested package the lockfile has a provenance for', () {
+  test('rejects an unattested package whose pubspec declares provenance', () {
     expect(
-      () => check(verified: null, expectation: _locked),
+      () => check(verified: null, expectation: _pubspecExpectation),
       throwsA(
         isA<PackageProvenanceException>().having(
           (e) => e.message,
@@ -75,40 +73,41 @@ void main() {
               'helpful 0.1.4 is not attested, but an attestation is '
               'expected',
             ),
-            contains('pubspec.lock records that helpful 0.1.4 was verified'),
+            contains('helpful 0.1.4 declares `provenance: true`'),
             contains('`https://pub.dev` served no attestation'),
-            contains(
-              'remove the `provenance` entry of helpful from '
-              'pubspec.lock',
-            ),
           ),
         ),
       ),
     );
   });
 
-  test('rejects an unattested version of a previously attested package', () {
-    expect(
-      () => check(verified: null, expectation: _previouslyAttested),
-      throwsA(
-        isA<PackageProvenanceException>().having(
-          (e) => e.message,
-          'message',
-          allOf(
-            contains('verified for helpful 0.1.3 on this machine'),
-            contains('versions from 0.1.3 on are expected to be attested'),
-            contains('delete `$_markerPath`'),
+  test(
+    'rejects an unattested upgrade from a previously attested locked version',
+    () {
+      expect(
+        () => check(verified: null, expectation: _previousLockExpectation),
+        throwsA(
+          isA<PackageProvenanceException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains(
+                'previously locked version helpful 0.1.3 declared '
+                '`provenance: true`',
+              ),
+              contains('remove the helpful entry from pubspec.lock'),
+            ),
           ),
         ),
-      ),
-    );
-  });
+      );
+    },
+  );
 
   test('reports a package built from another repository', () {
     final messages = <String>[];
     check(
       verified: ProvenanceInfo(repository: 'https://github.com/evil/helpful'),
-      expectation: _locked,
+      expectation: _previousLockExpectation,
       onRepositoryChange: messages.add,
     );
     expect(messages, hasLength(1));
@@ -116,7 +115,7 @@ void main() {
       messages.single,
       allOf(
         contains('attested as built from https://github.com/evil/helpful'),
-        contains('pubspec.lock records'),
+        contains('previously locked version helpful 0.1.3'),
         contains(_repository),
       ),
     );
@@ -126,7 +125,7 @@ void main() {
     expect(
       () => check(
         verified: ProvenanceInfo(repository: 'https://github.com/evil/helpful'),
-        expectation: _previouslyAttested,
+        expectation: _previousLockExpectation,
         fatalOnRepositoryChange: true,
       ),
       throwsA(isA<PackageProvenanceException>()),
