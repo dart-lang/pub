@@ -12,7 +12,7 @@ class PackageProvenanceException extends DataException {
   PackageProvenanceException(super.message);
 }
 
-/// Compact provenance summary stored in memory or lockfile.
+/// Compact provenance summary stored in memory.
 class ProvenanceInfo {
   final String repository;
   final String? ref;
@@ -59,11 +59,12 @@ class ProvenanceInfo {
 ///
 /// The package repository says which versions are attested (`slsa_level` in
 /// the version listing), but must not be the only one to say so: a compromised
-/// repository could simply stop reporting it. These are the two signals the
-/// client has of its own.
+/// repository could simply stop reporting it. Instead, attested packages
+/// declare `provenance: true` in their `pubspec.yaml`, which is bound by the
+/// archive's `sha256` in `pubspec.lock`.
 sealed class AttestationExpectation {
-  /// The repository the package is expected to have been built from.
-  String get repository;
+  /// The repository the package is expected to have been built from, if known.
+  String? get repository;
 
   /// Where the expectation comes from, as a sentence for a message about
   /// [package] [version].
@@ -73,62 +74,59 @@ sealed class AttestationExpectation {
   String howToDrop(String package);
 }
 
-/// `pubspec.lock` records that this version was verified as built from
-/// [repository] when it was last resolved.
+/// The archive's own `pubspec.yaml` declares `provenance: true`.
 ///
-/// This is the signal that travels with the project: a machine that has never
-/// downloaded the package (say, a fresh CI runner) expects the attestation that
-/// the machine that resolved the lockfile verified, and dropping it is a change
-/// to the lockfile that shows up in code review.
-final class LockedProvenance extends AttestationExpectation {
+/// Because `sha256` in `pubspec.lock` binds the archive, it binds both
+/// `provenance: true` and `repository:` in `pubspec.yaml`, even on a cold
+/// cache or when a compromised server omits `slsa_level`.
+final class PubspecProvenance extends AttestationExpectation {
   @override
-  final String repository;
+  final String? repository;
 
-  LockedProvenance(this.repository);
+  PubspecProvenance({this.repository});
 
   @override
   String describe(String package, Version version) =>
-      'pubspec.lock records that $package $version was verified as built from '
-      '$repository when it was last resolved.';
+      repository == null
+          ? '$package $version declares `provenance: true` in its pubspec.yaml.'
+          : '$package $version declares `provenance: true` (repository '
+              '$repository) in its pubspec.yaml.';
 
   @override
   String howToDrop(String package) =>
-      'If $package is no longer attested on purpose, remove the `provenance` '
-      'entry of $package from pubspec.lock to accept it unverified.';
+      'Check that the package repository serves attestations, or publish a '
+      'version of $package without `provenance: true` if it is intentionally '
+      'unattested.';
 }
 
-/// An attestation was verified for a version of this package on this machine,
-/// which is recorded in the pub cache (`HostedSource.packageProvenancePath`).
+/// A previously locked version of this package in `pubspec.lock` declared
+/// `provenance: true` in its `pubspec.yaml`.
 ///
-/// Versions from [since], the lowest attested version seen, on are expected to
-/// be attested. Earlier versions are not: they may predate the first attested
-/// version of the package, and must stay installable, for `dart pub downgrade`
-/// or an older pin in another project on the same machine.
-final class PreviouslyAttested extends AttestationExpectation {
+/// Used when upgrading to a newer version to catch signed -> unsigned
+/// downgrades and repository changes without storing extra fields in
+/// `pubspec.lock`.
+final class PreviousLockfileProvenance extends AttestationExpectation {
+  /// The previously locked version whose `pubspec.yaml` declared provenance.
+  final Version previousVersion;
+
   @override
-  final String repository;
+  final String? repository;
 
-  /// The lowest version an attestation was verified for.
-  final Version since;
-
-  /// The file in the pub cache recording this, so the message can name it.
-  final String path;
-
-  PreviouslyAttested({
-    required this.repository,
-    required this.since,
-    required this.path,
-  });
+  PreviousLockfileProvenance({required this.previousVersion, this.repository});
 
   @override
   String describe(String package, Version version) =>
-      'an attestation from $repository was verified for $package $since on '
-      'this machine, so versions from $since on are expected to be attested.';
+      repository == null
+          ? 'the previously locked version $package $previousVersion declared '
+              '`provenance: true` in its pubspec.yaml.'
+          : 'the previously locked version $package $previousVersion declared '
+              '`provenance: true` (repository $repository) in its '
+              'pubspec.yaml.';
 
   @override
   String howToDrop(String package) =>
-      'If $package is no longer attested on purpose, delete `$path` to stop '
-      'expecting attestations for it on this machine.';
+      'If $package is no longer attested on purpose, remove the $package '
+      'entry from pubspec.lock before upgrading to accept it unverified.';
 }
 
 /// The client-side policy for the provenance of downloaded packages.
@@ -137,8 +135,8 @@ final class PreviouslyAttested extends AttestationExpectation {
 /// trusted publishing workflow from the GitHub repository the archive's own
 /// pubspec names. Whether that repository is the one authorized to publish the
 /// package is established by the package repository at publish time, not here:
-/// the client can only check that an attestation is there when one is expected,
-/// and notice when the repository changes.
+/// the client checks that an attestation is present when expected, and notices
+/// when the repository changes across upgrades.
 class ProvenancePolicy {
   /// Checks [verified], the provenance established by verifying the attestation
   /// of [package] [version] (`null` if it was not attested), against
@@ -169,7 +167,9 @@ ${expectation.howToDrop(package)}
 ''');
     }
 
-    if (!repositoriesMatch(expectation.repository, verified.repository)) {
+    final expectedRepository = expectation.repository;
+    if (expectedRepository != null &&
+        !repositoriesMatch(expectedRepository, verified.repository)) {
       final message =
           'Package $package $version is attested as built from '
           '${verified.repository}, but '

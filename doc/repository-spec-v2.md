@@ -339,28 +339,22 @@ A passing verification thus proves that the archive was built, unmodified, by
 the trusted workflow from the GitHub repository that the archive itself names.
 It does **not** prove that this repository is the one authorized to publish the
 package: that binding is established by the package repository at publish time,
-when it accepts (or rejects) the upload. The client records the verified
-repository in `pubspec.lock` (`provenance`) and warns when a later version of
-the package was built from another repository; it cannot tell a legitimate move
-from a hijack.
+when it accepts (or rejects) the upload. `pubspec.lock` is unchanged: its
+`sha256` binds the archive, including `provenance: true` and `repository:` in
+the archive's `pubspec.yaml`.
 
 #### When the client expects an attestation
 
 The client fetches and verifies an attestation, and fails the download if there
-is none, when any of the following holds:
+is none, when either of the following holds:
 
-* the version listing reports `slsa_level` for the version;
-* `pubspec.lock` records a `provenance` for the version, i.e. it was verified
-  when the lockfile was last resolved — the only signal that follows the project
-  to other machines; or
-* an attestation has been verified for the same or an earlier version of the
-  package on this machine. Versions before the first attested one are not
-  expected to be attested, so they stay installable (`dart pub downgrade`, an
-  older pin in another project).
+* the version listing reports `slsa_level` for the version; or
+* the archive's `pubspec.yaml` declares `provenance: true`.
 
-A repository that attests a package should therefore keep attesting every later
-version of it; clients that have verified one version will reject later
-unattested ones.
+If a package version is already cached without a per-version provenance marker
+(for example, populated by an older pub client), an online client still fetches
+and verifies the attestation against the cached archive hash and `pubspec.yaml`
+without re-downloading the archive.
 
 ## Publishing Packages
 
