@@ -5,8 +5,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:async/async.dart';
 import 'package:web/web.dart' as web;
 
 /// Web implementation of gzipDecoder using the browser's `DecompressionStream`.
@@ -50,62 +52,124 @@ class BrowserGZipDecoder extends Converter<List<int>, List<int>> {
     Stream<List<int>> stream,
     StreamController<List<int>> controller,
   ) async {
+    // Collect the whole input, so it can be decoded again below.
+    final Uint8List bytes;
+    try {
+      bytes = await collectBytes(stream);
+    } catch (e, st) {
+      controller.addError(e, st);
+      await controller.close();
+      return;
+    }
+    var (:emitted, :error, :stackTrace) = await _decode(
+      bytes,
+      controller,
+      skip: 0,
+    );
+    if (error != null && _isHarmlessPaddingError(error)) {
+      // The browser can discard output that is not read yet when it errors
+      // the stream for the padding and we get data loss.
+      // So we try to decode again without it,
+      // and add only the output that was not added yet.
+      for (final end in _gzipEndCandidates(bytes)) {
+        // ISIZE is the size of the uncompressed data and the last part of the
+        // gzip data. It cannot be smaller than the output we already have.
+        final isize = ByteData.sublistView(
+          bytes,
+          end - 4,
+          end,
+        ).getUint32(0, Endian.little);
+        if (isize < emitted) continue;
+        final retry = await _decode(
+          Uint8List.sublistView(bytes, 0, end),
+          controller,
+          skip: emitted,
+        );
+        emitted = retry.emitted;
+        if (retry.error == null) {
+          error = null;
+          break;
+        }
+      }
+    }
+    if (error != null) {
+      controller.addError(error, stackTrace);
+    }
+    await controller.close();
+  }
+
+  /// Returns the possible ends of the gzip stream in [bytes], if [bytes] has
+  /// zero padding after the gzip stream.
+  ///
+  /// The gzip stream ends with a 4 byte ISIZE. ISIZE is not 0 unless the data
+  /// is empty (or a multiple of 4 GiB), so at most 3 of its bytes are zero.
+  /// The gzip stream therefore ends at most 3 bytes after the last non-zero
+  /// byte.
+  Iterable<int> _gzipEndCandidates(Uint8List bytes) sync* {
+    // A gzip stream has at least a 10 byte header and an 8 byte trailer.
+    const minLength = 18;
+    final lastNonZero = bytes.lastIndexWhere((b) => b != 0);
+    for (var end = lastNonZero + 1; end <= lastNonZero + 4; end++) {
+      // Without padding, the input is the same as before.
+      if (end >= bytes.length) break;
+      if (end >= minLength) yield end;
+    }
+  }
+
+  /// Decodes [input] and adds the output after the first [skip] bytes to
+  /// [controller].
+  ///
+  /// Returns the number of output bytes that [controller] has after this call,
+  /// and the error that stopped decoding, if any. The caller decides if the
+  /// error is harmless.
+  Future<({int emitted, Object? error, StackTrace? stackTrace})> _decode(
+    Uint8List input,
+    StreamController<List<int>> controller, {
+    required int skip,
+  }) async {
     final decompressionStream = web.DecompressionStream('gzip');
     final writer = decompressionStream.writable.getWriter();
     final reader =
         decompressionStream.readable.getReader()
             as web.ReadableStreamDefaultReader;
+    var decoded = 0;
+    Object? error;
+    StackTrace? stackTrace;
 
     final readFuture = () async {
       try {
         while (true) {
           final result = await reader.read().toDart;
           if (result.done) break;
-          final value = (result.value as JSUint8Array).toDart;
+          var value = (result.value as JSUint8Array).toDart;
+          // Skip output that [controller] already has from an earlier decode.
+          final start = decoded;
+          decoded += value.length;
+          if (decoded <= skip) continue;
+          if (start < skip) {
+            value = Uint8List.sublistView(value, skip - start);
+          }
           // On dart2wasm, `JSUint8Array.toDart` returns a JS-backed
           // `JSUint8ArrayImpl` where every element read crosses FFI. Copy it
           // into a WasmGC `Uint8List` once before `package:tar` processes it.
           controller.add(_isDart2Wasm ? Uint8List.fromList(value) : value);
         }
       } catch (e, st) {
-        if (_isHarmlessPaddingError(e)) {
-          // Ignore trailing junk
-          return;
-        }
-        controller.addError(e, st);
+        error ??= e;
+        stackTrace ??= st;
       } finally {
         reader.releaseLock();
       }
     }();
 
     try {
-      await for (final chunk in stream) {
-        final bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
-        // Write trailing zero bytes separately. If they are padding after the
-        // gzip stream, the browser errors the stream, and output chunks that
-        // are not read yet are discarded. In a separate write, the padding
-        // comes after all output is read.
-        var end = bytes.length;
-        while (end > 0 && bytes[end - 1] == 0) {
-          end--;
-        }
-        if (end > 0) {
-          await writer.write(Uint8List.sublistView(bytes, 0, end).toJS).toDart;
-        }
-        if (end < bytes.length) {
-          await writer.write(Uint8List.sublistView(bytes, end).toJS).toDart;
-        }
-      }
+      await writer.write(input.toJS).toDart;
       await writer.close().toDart;
     } catch (e, st) {
-      if (_isHarmlessPaddingError(e)) {
-        // Ignore trailing junk
-      } else {
-        controller.addError(e, st);
-      }
-    } finally {
-      await readFuture;
-      await controller.close();
+      error ??= e;
+      stackTrace ??= st;
     }
+    await readFuture;
+    return (emitted: max(decoded, skip), error: error, stackTrace: stackTrace);
   }
 }
