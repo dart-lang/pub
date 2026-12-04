@@ -29,7 +29,7 @@ void main() {
     );
 
     expect(pub.stdout, emitsThrough('Installed executable one.'));
-    expect(pub.stderr, emits('Unknown executables wat and who.'));
+    expect(pub.stderr, emitsThrough('Unknown executables wat and who.'));
     await pub.shouldExit(exit_codes.DATA);
   });
 }

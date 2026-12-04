@@ -4,14 +4,18 @@
 $ pub global --help
 Work with global packages.
 
+Deprecated: `dart pub global` is deprecated and will be removed in Dart 4.0.
+Use `dart install`, `dart installed`, `dart uninstall`, or `dart run <package>@` instead.
+See https://dart.dev/tools/dart-install for details.
+
 Usage: pub global [arguments...]
 -h, --help    Print this usage information.
 
 Available subcommands:
-  activate     Make a package's executables globally available.
-  deactivate   Remove a previously activated package.
-  list         List globally activated packages.
-  run          Run an executable from a globally activated package.
+  activate     (Deprecated) Make a package's executables globally available. Use `dart install <package>` instead.
+  deactivate   (Deprecated) Remove a previously activated package. Use `dart uninstall <package>` for packages installed with `dart install`.
+  list         (Deprecated) List globally activated packages. Use `dart installed` instead.
+  run          (Deprecated) Run an executable from a globally activated package. Use `dart run <package>[:<executable>]@` or `dart install <package>` instead.
 
 Run "pub help" to see global options.
 See https://dart.dev/tools/pub/cmd/pub-global for detailed documentation.

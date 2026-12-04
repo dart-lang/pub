@@ -39,7 +39,7 @@ void main() {
     );
     expect(
       pub.stderr,
-      emits('Replaced collide1 previously installed from foo.'),
+      emitsThrough('Replaced collide1 previously installed from foo.'),
     );
     expect(
       pub.stderr,

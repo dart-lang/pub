@@ -25,19 +25,19 @@ void main() {
     await d.dir('foo', [d.libPubspec('Foo', '1.0.0')]).create();
     await runPub(
       args: ['global', 'activate', 'Foo'],
-      error: '''
+      error: contains('''
 You can only activate packages with lower-case names.
 
-Did you mean `foo`?''',
+Did you mean `foo`?'''),
       exitCode: 1,
     );
 
     await runPub(
       args: ['global', 'activate', '-spath', p.join(d.sandbox, 'foo')],
-      error: '''
+      error: contains('''
 You can only activate packages with lower-case names.
 
-Did you mean `foo`?''',
+Did you mean `foo`?'''),
       exitCode: 1,
     );
   });

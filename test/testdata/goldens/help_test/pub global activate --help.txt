@@ -4,6 +4,8 @@
 $ pub global activate --help
 Make a package's executables globally available.
 
+Deprecated: Use `dart install <package>` instead.
+
 Usage: pub global activate <package> [version-constraint]
 -h, --help              Print this usage information.
 -s, --source            The source used to find the package.
