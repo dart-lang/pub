@@ -31,7 +31,7 @@ void main() {
       error: '''
 Warning: `dart pub global activate` is deprecated and will be removed in Dart 4.0.
 Use `dart install <package>` instead.
-See https://dart.dev/tools/dart-install for details.''',
+Learn more: https://dart.dev/go/pub-global-migration''',
     );
   });
 
@@ -47,7 +47,7 @@ See https://dart.dev/tools/dart-install for details.''',
       error: '''
 Warning: `dart pub global list` is deprecated and will be removed in Dart 4.0.
 Use `dart installed` instead.
-See https://dart.dev/tools/dart-install for details.''',
+Learn more: https://dart.dev/go/pub-global-migration''',
     );
   });
 
@@ -69,7 +69,7 @@ See https://dart.dev/tools/dart-install for details.''',
       error: '''
 Warning: `dart pub global run` is deprecated and will be removed in Dart 4.0.
 Use `dart run <package>[:<executable>]@` or install with `dart install <package>` instead.
-See https://dart.dev/tools/dart-install for details.''',
+Learn more: https://dart.dev/go/pub-global-migration''',
     );
   });
 

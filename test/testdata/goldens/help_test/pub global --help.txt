@@ -6,7 +6,7 @@ Work with global packages.
 
 Deprecated: `dart pub global` is deprecated and will be removed in Dart 4.0.
 Use `dart install`, `dart installed`, `dart uninstall`, or `dart run <package>@` instead.
-See https://dart.dev/tools/dart-install for details.
+Learn more: https://dart.dev/go/pub-global-migration
 
 Usage: pub global [arguments...]
 -h, --help    Print this usage information.

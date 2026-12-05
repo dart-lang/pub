@@ -25,7 +25,7 @@ class GlobalCommand extends PubCommand {
       'removed in Dart 4.0.\n'
       'Use `dart install`, `dart installed`, `dart uninstall`, or '
       '`dart run <package>@` instead.\n'
-      'See https://dart.dev/tools/dart-install for details.';
+      'Learn more: https://dart.dev/go/pub-global-migration';
   @override
   String get docUrl => 'https://dart.dev/tools/pub/cmd/pub-global';
 
@@ -44,6 +44,6 @@ void warnGlobalDeprecated(String subcommand, String replacement) {
     '`$topLevelProgram pub global $subcommand` is deprecated and will be '
     'removed in Dart 4.0.\n'
     'Use $replacement instead.\n'
-    'See https://dart.dev/tools/dart-install for details.',
+    'Learn more: https://dart.dev/go/pub-global-migration',
   );
 }
