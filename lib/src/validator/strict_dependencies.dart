@@ -69,8 +69,9 @@ class StrictDependenciesValidator extends Validator {
     _validateBenchmarkTestTool(dependencies, devDependencies);
   }
 
-  /// Validates that no Dart files in `lib/`, `bin/`, `hook/build.dart`, or
-  /// `hook/link.dart` have dependencies that aren't in [deps].
+  /// Validates that no Dart files in `lib/`, `bin/`, `hook/build.dart`,
+  /// `hook/doctor.dart`, or `hook/link.dart` have dependencies that aren't in
+  /// [deps].
   ///
   /// The [devDeps] are used to generate special warnings for files that import
   /// dev dependencies.
@@ -78,6 +79,7 @@ class StrictDependenciesValidator extends Validator {
     for (var usage in _usagesBeneath([
       'bin',
       'hook/build.dart',
+      'hook/doctor.dart',
       'hook/link.dart',
       'lib',
     ])) {
