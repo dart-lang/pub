@@ -97,7 +97,18 @@ class Incompatibility {
   /// If [details] is passed, it controls the amount of detail that's written
   /// for packages with the given names.
   @override
-  String toString([Map<String, PackageDetail>? details]) {
+  String toString([Map<String, PackageDetail>? details]) =>
+      format(details: details);
+
+  /// Returns a string representation of `this`, optionally applying
+  /// [formatName] to package names.
+  ///
+  /// If [details] is passed, it controls the amount of detail that's written
+  /// for packages with the given names.
+  String format({
+    Map<String, PackageDetail>? details,
+    String Function(String)? formatName,
+  }) {
     if (cause is DependencyIncompatibilityCause) {
       assert(terms.length == 2);
 
@@ -106,15 +117,21 @@ class Incompatibility {
       assert(depender.isPositive);
       assert(!dependee.isPositive);
 
-      return '${_terse(depender, details, allowEvery: true)} depends on '
-          '${_terse(dependee, details)}';
+      final dependerString = _terse(
+        depender,
+        details,
+        allowEvery: true,
+        formatName: formatName,
+      );
+      final dependeeString = _terse(dependee, details, formatName: formatName);
+      return '$dependerString depends on $dependeeString';
     } else if (cause is SdkIncompatibilityCause) {
       assert(terms.length == 1);
       assert(terms.first.isPositive);
 
       final cause = this.cause as SdkIncompatibilityCause;
       final buffer = StringBuffer(
-        _terse(terms.first, details, allowEvery: true),
+        _terse(terms.first, details, allowEvery: true, formatName: formatName),
       );
       if (cause.noNullSafetyCause) {
         buffer.write(' doesn\'t support null safety');
@@ -131,19 +148,20 @@ class Incompatibility {
     } else if (cause is NoVersionsIncompatibilityCause) {
       assert(terms.length == 1);
       assert(terms.first.isPositive);
-      return 'no versions of ${_terseRef(terms.first, details)} '
+      return 'no versions of ${_terseRef(terms.first, details, formatName)} '
           'match ${terms.first.constraint.asCompatibleWithIfPossible()}';
     } else if (cause is PackageNotFoundIncompatibilityCause) {
       assert(terms.length == 1);
       assert(terms.first.isPositive);
 
       final cause = this.cause as PackageNotFoundIncompatibilityCause;
-      return "${_terseRef(terms.first, details)} doesn't exist "
+      return "${_terseRef(terms.first, details, formatName)} doesn't exist "
           '(${cause.exception.message})';
     } else if (cause is UnknownSourceIncompatibilityCause) {
       assert(terms.length == 1);
       assert(terms.first.isPositive);
-      return '${terms.first.package.name} comes from unknown source '
+      final name = terms.first.package.name;
+      return '${formatName?.call(name) ?? name} comes from unknown source '
           '"${terms.first.package.source}"';
     } else if (cause is RootIncompatibilityCause) {
       // [RootIncompatibilityCause] is only used when a package depends on the
@@ -152,7 +170,8 @@ class Incompatibility {
       assert(terms.length == 1);
       assert(!terms.first.isPositive);
       assert(terms.first.package.isRoot);
-      return '${terms.first.package.name} is ${terms.first.constraint}';
+      final name = terms.first.package.name;
+      return '${formatName?.call(name) ?? name} is ${terms.first.constraint}';
     } else if (isFailure) {
       return 'version solving failed';
     }
@@ -160,10 +179,10 @@ class Incompatibility {
     if (terms.length == 1) {
       final term = terms.single;
       if (term.constraint.isAny) {
-        return '${_terseRef(term, details)} is '
+        return '${_terseRef(term, details, formatName)} is '
             "${term.isPositive ? 'forbidden' : 'required'}";
       } else {
-        return '${_terse(term, details)} is '
+        return '${_terse(term, details, formatName: formatName)} is '
             "${term.isPositive ? 'forbidden' : 'required'}";
       }
     }
@@ -175,16 +194,16 @@ class Incompatibility {
         if (term1.isPositive) {
           final package1 =
               term1.constraint.isAny
-                  ? _terseRef(term1, details)
-                  : _terse(term1, details);
+                  ? _terseRef(term1, details, formatName)
+                  : _terse(term1, details, formatName: formatName);
           final package2 =
               term2.constraint.isAny
-                  ? _terseRef(term2, details)
-                  : _terse(term2, details);
+                  ? _terseRef(term2, details, formatName)
+                  : _terse(term2, details, formatName: formatName);
           return '$package1 is incompatible with $package2';
         } else {
-          return 'either ${_terse(term1, details)} or '
-              '${_terse(term2, details)}';
+          return 'either ${_terse(term1, details, formatName: formatName)} or '
+              '${_terse(term2, details, formatName: formatName)}';
         }
       }
     }
@@ -192,14 +211,21 @@ class Incompatibility {
     final positive = <String>[];
     final negative = <String>[];
     for (var term in terms) {
-      (term.isPositive ? positive : negative).add(_terse(term, details));
+      (term.isPositive ? positive : negative).add(
+        _terse(term, details, formatName: formatName),
+      );
     }
 
     if (positive.isNotEmpty && negative.isNotEmpty) {
       if (positive.length == 1) {
         final positiveTerm = terms.firstWhere((term) => term.isPositive);
-        return '${_terse(positiveTerm, details, allowEvery: true)} requires '
-            "${negative.join(' or ')}";
+        final positiveString = _terse(
+          positiveTerm,
+          details,
+          allowEvery: true,
+          formatName: formatName,
+        );
+        return "$positiveString requires ${negative.join(' or ')}";
       } else {
         return "if ${positive.join(' and ')} then ${negative.join(' or ')}";
       }
@@ -218,34 +244,49 @@ class Incompatibility {
   ///
   /// If [thisLine] and/or [otherLine] are passed, they indicate line numbers
   /// that should be associated with `this` and [other], respectively.
+  ///
+  /// If [formatName] is passed, it is applied to package names.
   String andToString(
-    Incompatibility other, [
+    Incompatibility other, {
     Map<String, PackageDetail>? details,
     int? thisLine,
     int? otherLine,
-  ]) {
-    final requiresBoth = _tryRequiresBoth(other, details, thisLine, otherLine);
+    String Function(String)? formatName,
+  }) {
+    final requiresBoth = _tryRequiresBoth(
+      other,
+      details: details,
+      thisLine: thisLine,
+      otherLine: otherLine,
+      formatName: formatName,
+    );
     if (requiresBoth != null) return requiresBoth;
 
     final requiresThrough = _tryRequiresThrough(
       other,
-      details,
-      thisLine,
-      otherLine,
+      details: details,
+      thisLine: thisLine,
+      otherLine: otherLine,
+      formatName: formatName,
     );
     if (requiresThrough != null) return requiresThrough;
 
     final requiresForbidden = _tryRequiresForbidden(
       other,
-      details,
-      thisLine,
-      otherLine,
+      details: details,
+      thisLine: thisLine,
+      otherLine: otherLine,
+      formatName: formatName,
     );
     if (requiresForbidden != null) return requiresForbidden;
 
-    final buffer = StringBuffer(toString(details));
+    final buffer = StringBuffer(
+      format(details: details, formatName: formatName),
+    );
     if (thisLine != null) buffer.write(' $thisLine');
-    buffer.write(' and ${other.toString(details)}');
+    buffer.write(
+      ' and ${other.format(details: details, formatName: formatName)}',
+    );
     if (otherLine != null) buffer.write(' $thisLine');
     return buffer.toString();
   }
@@ -255,11 +296,12 @@ class Incompatibility {
   ///
   /// Otherwise, this returns `null`.
   String? _tryRequiresBoth(
-    Incompatibility other, [
+    Incompatibility other, {
     Map<String, PackageDetail>? details,
     int? thisLine,
     int? otherLine,
-  ]) {
+    String Function(String)? formatName,
+  }) {
     if (terms.length == 1 || other.terms.length == 1) return null;
 
     final thisPositive = _singleTermWhere((term) => term.isPositive);
@@ -270,16 +312,20 @@ class Incompatibility {
 
     final thisNegatives = terms
         .where((term) => !term.isPositive)
-        .map((term) => _terse(term, details))
+        .map((term) => _terse(term, details, formatName: formatName))
         .join(' or ');
     final otherNegatives = other.terms
         .where((term) => !term.isPositive)
-        .map((term) => _terse(term, details))
+        .map((term) => _terse(term, details, formatName: formatName))
         .join(' or ');
 
-    final buffer = StringBuffer(
-      '${_terse(thisPositive, details, allowEvery: true)} ',
+    final positiveString = _terse(
+      thisPositive,
+      details,
+      allowEvery: true,
+      formatName: formatName,
     );
+    final buffer = StringBuffer('$positiveString ');
     final isDependency =
         cause is DependencyIncompatibilityCause &&
         other.cause is DependencyIncompatibilityCause;
@@ -296,11 +342,12 @@ class Incompatibility {
   ///
   /// Otherwise, this returns `null`.
   String? _tryRequiresThrough(
-    Incompatibility other, [
+    Incompatibility other, {
     Map<String, PackageDetail>? details,
     int? thisLine,
     int? otherLine,
-  ]) {
+    String Function(String)? formatName,
+  }) {
     if (terms.length == 1 || other.terms.length == 1) return null;
 
     final thisNegative = _singleTermWhere((term) => !term.isPositive);
@@ -342,7 +389,7 @@ class Incompatibility {
     final buffer = StringBuffer();
     if (priorPositives.length > 1) {
       final priorString = priorPositives
-          .map((term) => _terse(term, details))
+          .map((term) => _terse(term, details, formatName: formatName))
           .join(' or ');
       buffer.write('if $priorString then ');
     } else {
@@ -350,13 +397,16 @@ class Incompatibility {
           prior.cause is DependencyIncompatibilityCause
               ? 'depends on'
               : 'requires';
-      buffer.write(
-        '${_terse(priorPositives.first, details, allowEvery: true)} '
-        '$verb ',
+      final positiveString = _terse(
+        priorPositives.first,
+        details,
+        allowEvery: true,
+        formatName: formatName,
       );
+      buffer.write('$positiveString $verb ');
     }
 
-    buffer.write(_terse(priorNegative, details));
+    buffer.write(_terse(priorNegative, details, formatName: formatName));
     if (priorLine != null) buffer.write(' ($priorLine)');
     buffer.write(' which ');
 
@@ -369,7 +419,7 @@ class Incompatibility {
     buffer.write(
       latter.terms
           .where((term) => !term.isPositive)
-          .map((term) => _terse(term, details))
+          .map((term) => _terse(term, details, formatName: formatName))
           .join(' or '),
     );
 
@@ -383,11 +433,12 @@ class Incompatibility {
   ///
   /// Otherwise, this returns `null`.
   String? _tryRequiresForbidden(
-    Incompatibility other, [
+    Incompatibility other, {
     Map<String, PackageDetail>? details,
     int? thisLine,
     int? otherLine,
-  ]) {
+    String Function(String)? formatName,
+  }) {
     if (terms.length != 1 && other.terms.length != 1) return null;
 
     Incompatibility prior;
@@ -423,11 +474,18 @@ class Incompatibility {
     final buffer = StringBuffer();
     if (positives.length > 1) {
       final priorString = positives
-          .map((term) => _terse(term, details))
+          .map((term) => _terse(term, details, formatName: formatName))
           .join(' or ');
       buffer.write('if $priorString then ');
     } else {
-      buffer.write(_terse(positives.first, details, allowEvery: true));
+      buffer.write(
+        _terse(
+          positives.first,
+          details,
+          allowEvery: true,
+          formatName: formatName,
+        ),
+      );
       buffer.write(
         prior.cause is DependencyIncompatibilityCause
             ? ' depends on '
@@ -437,7 +495,7 @@ class Incompatibility {
 
     if (latter.cause is UnknownSourceIncompatibilityCause) {
       final package = latter.terms.first.package;
-      buffer.write('${package.name} ');
+      buffer.write('${formatName?.call(package.name) ?? package.name} ');
       if (priorLine != null) buffer.write('($priorLine) ');
       buffer.write('from unknown source "${package.source}"');
       if (latterLine != null) buffer.write(' ($latterLine)');
@@ -454,7 +512,7 @@ class Incompatibility {
         latter.cause is PackageVersionForbiddenCause
             ? negative
             : latter.terms.first;
-    buffer.write('${_terse(targetTerm, details)} ');
+    buffer.write('${_terse(targetTerm, details, formatName: formatName)} ');
     if (priorLine != null) buffer.write('($priorLine) ');
 
     final latterCause = latter.cause;
@@ -503,25 +561,31 @@ class Incompatibility {
   }
 
   /// Returns a terse representation of [term]'s package ref.
-  String _terseRef(Term term, Map<String, PackageDetail>? details) => term
-      .package
-      .toRef()
-      .toString(details == null ? null : details[term.package.name]);
+  String _terseRef(
+    Term term,
+    Map<String, PackageDetail>? details,
+    String Function(String)? formatName,
+  ) => term.package.toRef().format(
+    detail: details?[term.package.name],
+    formatName: formatName,
+  );
 
   /// Returns a terse representation of [term]'s package.
   ///
   /// If [allowEvery] is `true`, this will return "every version of foo" instead
   /// of "foo any".
   String _terse(
-    Term? term,
+    Term term,
     Map<String, PackageDetail>? details, {
     bool allowEvery = false,
+    String Function(String)? formatName,
   }) {
-    if (allowEvery && term!.constraint.isAny) {
-      return 'every version of ${_terseRef(term, details)}';
+    if (allowEvery && term.constraint.isAny) {
+      return 'every version of ${_terseRef(term, details, formatName)}';
     } else {
-      return term!.package.toString(
-        details == null ? null : details[term.package.name],
+      return term.package.format(
+        detail: details?[term.package.name],
+        formatName: formatName,
       );
     }
   }

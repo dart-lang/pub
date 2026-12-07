@@ -6,6 +6,7 @@ import 'package:pub_semver/pub_semver.dart';
 
 import '../exceptions.dart';
 import '../language_version.dart';
+import '../log.dart' as log;
 import '../package_name.dart';
 import '../sdk.dart';
 import '../source/sdk.dart';
@@ -51,7 +52,7 @@ class DependencyIncompatibilityCause extends IncompatibilityCause {
       final targetConstraint = target.constraint;
       if (targetConstraint is Version) {
         return '''
-Note: ${target.name} is pinned to version $targetConstraint by ${depender.name} from the ${dependerDescription.sdk} SDK.
+Note: ${log.cyan(target.name)} is pinned to version $targetConstraint by ${log.cyan(depender.name)} from the ${dependerDescription.sdk} SDK.
 See https://dart.dev/go/sdk-version-pinning for details.
 ''';
       }

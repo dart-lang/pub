@@ -31,11 +31,16 @@ class PackageRef {
       PackageRef(package.name, RootDescription(package.dir));
 
   @override
-  String toString([PackageDetail? detail]) {
-    detail ??= PackageDetail.defaults;
-    if (isRoot) return name;
+  String toString([PackageDetail? detail]) => format(detail: detail);
 
-    final buffer = StringBuffer(name);
+  /// Returns a string representation of `this`, optionally applying
+  /// [formatName] to [name].
+  String format({PackageDetail? detail, String Function(String)? formatName}) {
+    detail ??= PackageDetail.defaults;
+    final formattedName = formatName?.call(name) ?? name;
+    if (isRoot) return formattedName;
+
+    final buffer = StringBuffer(formattedName);
     if (detail.showSource ?? description is! HostedDescription) {
       buffer.write(' from ${description.source}');
       if (detail.showDescription) {
@@ -154,10 +159,14 @@ class PackageRange {
   PackageRef toRef() => _ref;
 
   @override
-  String toString([PackageDetail? detail]) {
+  String toString([PackageDetail? detail]) => format(detail: detail);
+
+  /// Returns a string representation of `this`, optionally applying
+  /// [formatName] to [name].
+  String format({PackageDetail? detail, String Function(String)? formatName}) {
     detail ??= PackageDetail.defaults;
 
-    final buffer = StringBuffer(name);
+    final buffer = StringBuffer(formatName?.call(name) ?? name);
     if (detail.showVersion ?? _showVersionConstraint) {
       buffer.write(' ${constraint.asCompatibleWithIfPossible()}');
     }
