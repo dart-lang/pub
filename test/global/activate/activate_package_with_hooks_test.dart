@@ -69,12 +69,12 @@ void main() {
       await runPub(
         args: ['global', 'activate', '-spath', p.join('pkgs', 'foo_hooks')],
         environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-        error: '''
+        error: contains('''
 The dependency of foo_hooks, uses_hooks uses hooks.
 
 You currently cannot `global activate` packages relying on hooks.
 
-Follow progress in https://github.com/dart-lang/sdk/issues/60889.''',
+Follow progress in https://github.com/dart-lang/sdk/issues/60889.'''),
         exitCode: 1,
       );
 
@@ -112,24 +112,24 @@ Follow progress in https://github.com/dart-lang/sdk/issues/60889.''',
     await runPub(
       args: ['global', 'activate', 'uses_hooks'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: '''
+      error: contains('''
 Package uses_hooks uses hooks.
 
 You currently cannot `global activate` packages relying on hooks.
 
-Follow progress in https://github.com/dart-lang/sdk/issues/60889.''',
+Follow progress in https://github.com/dart-lang/sdk/issues/60889.'''),
       exitCode: 1,
     );
 
     await runPub(
       args: ['global', 'activate', 'foo_hooks'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: '''
+      error: contains('''
 The dependency of foo_hooks, uses_hooks uses hooks.
 
 You currently cannot `global activate` packages relying on hooks.
 
-Follow progress in https://github.com/dart-lang/sdk/issues/60889.''',
+Follow progress in https://github.com/dart-lang/sdk/issues/60889.'''),
       exitCode: 1,
     );
 

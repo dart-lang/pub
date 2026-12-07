@@ -9,14 +9,22 @@ import '../executable.dart';
 import '../log.dart' as log;
 import '../path.dart';
 import '../utils.dart';
+import 'global.dart';
 
 /// Handles the `global run` pub command.
 class GlobalRunCommand extends PubCommand {
   @override
   String get name => 'run';
   @override
+  String get summary =>
+      '(Deprecated) Run an executable from a globally activated package. '
+      'Use `dart run <package>[:<executable>]@` or `dart install <package>` '
+      'instead.';
+  @override
   String get description =>
-      'Run an executable from a globally activated package.';
+      'Run an executable from a globally activated package.\n\n'
+      'Deprecated: Use `dart run <package>[:<executable>]@` or install with '
+      '`dart install <package>` instead.';
   @override
   String get argumentsDescription => '<package>:<executable> [args...]';
   @override
@@ -44,6 +52,11 @@ class GlobalRunCommand extends PubCommand {
 
   @override
   Future<void> runProtected() async {
+    warnGlobalDeprecated(
+      'run',
+      '`dart run <package>[:<executable>]@` or install with '
+          '`dart install <package>`',
+    );
     if (argResults.rest.isEmpty) {
       usageException('Must specify an executable to run.');
     }
