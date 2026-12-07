@@ -80,12 +80,12 @@ class _Writer {
   // those incompatibilities.
   final _lineNumbers = <Incompatibility, int>{};
 
-  String _format(
+  String _formatColored(
     Incompatibility incompatibility, [
     Map<String, PackageDetail>? details,
   ]) => incompatibility.format(details: details, formatName: log.cyan);
 
-  String _formatAnd(
+  String _formatAndColored(
     Incompatibility first,
     Incompatibility second, {
     Map<String, PackageDetail>? details,
@@ -140,7 +140,10 @@ class _Writer {
     if (_root.cause is ConflictCause) {
       _visit(_root, const {});
     } else {
-      _write(_root, 'Because ${_format(_root)}, version solving failed.');
+      _write(
+        _root,
+        'Because ${_formatColored(_root)}, version solving failed.',
+      );
     }
 
     // Only add line numbers if the derivation actually needs to refer to a line
@@ -224,7 +227,7 @@ class _Writer {
     final numbered = conclusion || _derivations[incompatibility]! > 1;
     final conjunction = conclusion || incompatibility == _root ? 'So,' : 'And';
     final incompatibilityString = log.bold(
-      _format(incompatibility, detailsForIncompatibility),
+      _formatColored(incompatibility, detailsForIncompatibility),
     );
 
     final conflictClause = incompatibility.cause as ConflictCause;
@@ -235,7 +238,7 @@ class _Writer {
       final conflictLine = _lineNumbers[conflictClause.conflict];
       final otherLine = _lineNumbers[conflictClause.other];
       if (conflictLine != null && otherLine != null) {
-        final conflictAndOther = _formatAnd(
+        final conflictAndOther = _formatAndColored(
           conflictClause.conflict,
           conflictClause.other,
           details: detailsForCause,
@@ -264,7 +267,7 @@ class _Writer {
         _visit(withoutLine, detailsForCause);
         _write(
           incompatibility,
-          '$conjunction because ${_format(withLine, detailsForCause)} '
+          '$conjunction because ${_formatColored(withLine, detailsForCause)} '
           '($line), $incompatibilityString.',
           numbered: numbered,
         );
@@ -291,7 +294,7 @@ class _Writer {
           _write(
             incompatibility,
             '$conjunction because '
-            '${_format(conflictClause.conflict, detailsForCause)} '
+            '${_formatColored(conflictClause.conflict, detailsForCause)} '
             '(${_lineNumbers[conflictClause.conflict]}), '
             '$incompatibilityString.',
             numbered: numbered,
@@ -310,7 +313,7 @@ class _Writer {
 
       final derivedLine = _lineNumbers[derived];
       if (derivedLine != null) {
-        final extAndDerived = _formatAnd(
+        final extAndDerived = _formatAndColored(
           ext,
           derived,
           details: detailsForCause,
@@ -339,24 +342,27 @@ class _Writer {
         );
 
         _visit(collapsedDerived, detailsForCause);
+        final collapsed = _formatAndColored(
+          collapsedExt,
+          ext,
+          details: detailsForCause,
+        );
         _write(
           incompatibility,
-          '$conjunction because '
-          '${_formatAnd(collapsedExt, ext, details: detailsForCause)}, '
-          '$incompatibilityString.',
+          '$conjunction because $collapsed, $incompatibilityString.',
           numbered: numbered,
         );
       } else {
         _visit(derived, detailsForCause);
         _write(
           incompatibility,
-          '$conjunction because ${_format(ext, detailsForCause)}, '
+          '$conjunction because ${_formatColored(ext, detailsForCause)}, '
           '$incompatibilityString.',
           numbered: numbered,
         );
       }
     } else {
-      final conflictAndOther = _formatAnd(
+      final conflictAndOther = _formatAndColored(
         conflictClause.conflict,
         conflictClause.other,
         details: detailsForCause,
