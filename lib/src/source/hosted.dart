@@ -542,6 +542,10 @@ class HostedSource extends CachedSource {
           etag: responseEtag,
         );
       } else {
+        // Any previously cached listing (from when the response was smaller) is
+        // now stale and won't be overwritten. Deleting it from disk and memory
+        // avoids serving outdated versions or ETags; the disk cache is optional
+        // and this run still caches `result` in `cache.hostedCache.scheduler`.
         tryDeleteEntry(_versionListingCachePath(ref, cache));
         cache.hostedCache._responseCache.remove(ref);
       }
