@@ -512,13 +512,36 @@ class HostedSource extends CachedSource {
         final versions = cachedListing!.versions;
         final now = DateTime.now().toUtc();
         final age = now.difference(cachedListing.timestamp);
-        cache.hostedCache._responseCache[ref] = _CachedVersionListing(
-          now,
-          versions,
-          etag: etag,
-        );
         if (age.isNegative || age >= const Duration(days: 1)) {
-          await _refreshVersionListingCacheTimestamp(ref, cache, now);
+          try {
+            final cachedDoc = jsonDecode(
+              readTextFile(_versionListingCachePath(ref, cache)),
+            );
+            if (cachedDoc is Map<String, dynamic>) {
+              final diskEtag = cachedDoc['_etag'];
+              if (diskEtag is String && diskEtag.trim() == etag) {
+                await _cacheVersionListingResponse(
+                  cachedDoc,
+                  ref,
+                  cache,
+                  etag: etag,
+                );
+              }
+            }
+          } on io.IOException catch (e) {
+            // Not being able to update this cache is not fatal.
+            log.fine('Failed updating cache file timestamp. $e');
+          } on FormatException catch (e) {
+            log.fine('Failed updating cache file timestamp. $e');
+          } finally {
+            cache.hostedCache._responseCache.remove(ref);
+          }
+        } else {
+          cache.hostedCache._responseCache[ref] = _CachedVersionListing(
+            now,
+            versions,
+            etag: etag,
+          );
         }
         log.io('Version listing for "$packageName" is not modified (304).');
         return versions;
@@ -869,10 +892,6 @@ class HostedSource extends CachedSource {
   }
 
   /// If a cached version listing response for [ref] exists on disk and is less
-  /// than [maxAge] old it is parsed and returned along with its `_etag` (if
-  /// present and valid).
-  ///
-  /// If a cached version listing response for [ref] exists on disk and is less
   /// than [maxAge] old it is parsed, stored in
   /// [HostedSourceCache._responseCache], and returned along with its `_etag`
   /// (if present and valid).
@@ -951,40 +970,6 @@ class HostedSource extends CachedSource {
       }
     }
     return null;
-  }
-
-  /// Matches the top-level `"_fetchedAt"` field at the end of a cached version
-  /// listing JSON object (optionally followed only by `"_etag"`).
-  static final RegExp _fetchedAtTailRegExp = RegExp(
-    r'"_fetchedAt"\s*:\s*"[^"\\]*"(?=(?:\s*,\s*"_etag"\s*:\s*"(?:[^"\\]|\\.)*")?\s*\}\s*$)',
-  );
-
-  /// Updates the `_fetchedAt` timestamp in the cached version listing file for
-  /// [ref] on disk after a `304 Not Modified` response.
-  Future<void> _refreshVersionListingCacheTimestamp(
-    PackageRef ref,
-    SystemCache cache,
-    DateTime now,
-  ) async {
-    final path = _versionListingCachePath(ref, cache);
-    try {
-      final content = readTextFile(path);
-      final index = content.lastIndexOf('"_fetchedAt"');
-      if (index != -1) {
-        final match = _fetchedAtTailRegExp.matchAsPrefix(content, index);
-        if (match != null) {
-          final updated = content.replaceRange(
-            match.start,
-            match.end,
-            '"_fetchedAt":"${now.toUtc().toIso8601String()}"',
-          );
-          await writeTextFileAsync(path, updated, dontLogContents: true);
-        }
-      }
-    } on io.IOException catch (e) {
-      // Not being able to update this cache is not fatal.
-      log.fine('Failed updating cache file timestamp. $e');
-    }
   }
 
   Future<void> _cacheAdvisoriesResponse(
