@@ -7,6 +7,8 @@ import '../utils.dart';
 import 'incompatibility_cause.dart';
 import 'term.dart';
 
+String _identity(String name) => name;
+
 /// A set of mutually-incompatible terms.
 ///
 /// See https://github.com/dart-lang/pub/tree/main/doc/solver.md#incompatibility.
@@ -107,7 +109,7 @@ class Incompatibility {
   /// for packages with the given names.
   String format({
     Map<String, PackageDetail>? details,
-    String Function(String)? formatName,
+    String Function(String) formatName = _identity,
   }) {
     if (cause is DependencyIncompatibilityCause) {
       assert(terms.length == 2);
@@ -160,9 +162,8 @@ class Incompatibility {
     } else if (cause is UnknownSourceIncompatibilityCause) {
       assert(terms.length == 1);
       assert(terms.first.isPositive);
-      final name = terms.first.package.name;
-      return '${formatName?.call(name) ?? name} comes from unknown source '
-          '"${terms.first.package.source}"';
+      return '${formatName(terms.first.package.name)} comes from unknown '
+          'source "${terms.first.package.source}"';
     } else if (cause is RootIncompatibilityCause) {
       // [RootIncompatibilityCause] is only used when a package depends on the
       // entrypoint with an incompatible version, so we want to print the
@@ -170,8 +171,8 @@ class Incompatibility {
       assert(terms.length == 1);
       assert(!terms.first.isPositive);
       assert(terms.first.package.isRoot);
-      final name = terms.first.package.name;
-      return '${formatName?.call(name) ?? name} is ${terms.first.constraint}';
+      return '${formatName(terms.first.package.name)} is '
+          '${terms.first.constraint}';
     } else if (isFailure) {
       return 'version solving failed';
     }
@@ -251,7 +252,7 @@ class Incompatibility {
     Map<String, PackageDetail>? details,
     int? thisLine,
     int? otherLine,
-    String Function(String)? formatName,
+    String Function(String) formatName = _identity,
   }) {
     final requiresBoth = _tryRequiresBoth(
       other,
@@ -283,11 +284,11 @@ class Incompatibility {
     final buffer = StringBuffer(
       format(details: details, formatName: formatName),
     );
-    if (thisLine != null) buffer.write(' $thisLine');
+    if (thisLine != null) buffer.write(' ($thisLine)');
     buffer.write(
       ' and ${other.format(details: details, formatName: formatName)}',
     );
-    if (otherLine != null) buffer.write(' $thisLine');
+    if (otherLine != null) buffer.write(' ($otherLine)');
     return buffer.toString();
   }
 
@@ -300,7 +301,7 @@ class Incompatibility {
     Map<String, PackageDetail>? details,
     int? thisLine,
     int? otherLine,
-    String Function(String)? formatName,
+    required String Function(String) formatName,
   }) {
     if (terms.length == 1 || other.terms.length == 1) return null;
 
@@ -346,7 +347,7 @@ class Incompatibility {
     Map<String, PackageDetail>? details,
     int? thisLine,
     int? otherLine,
-    String Function(String)? formatName,
+    required String Function(String) formatName,
   }) {
     if (terms.length == 1 || other.terms.length == 1) return null;
 
@@ -437,7 +438,7 @@ class Incompatibility {
     Map<String, PackageDetail>? details,
     int? thisLine,
     int? otherLine,
-    String Function(String)? formatName,
+    required String Function(String) formatName,
   }) {
     if (terms.length != 1 && other.terms.length != 1) return null;
 
@@ -495,7 +496,7 @@ class Incompatibility {
 
     if (latter.cause is UnknownSourceIncompatibilityCause) {
       final package = latter.terms.first.package;
-      buffer.write('${formatName?.call(package.name) ?? package.name} ');
+      buffer.write('${formatName(package.name)} ');
       if (priorLine != null) buffer.write('($priorLine) ');
       buffer.write('from unknown source "${package.source}"');
       if (latterLine != null) buffer.write(' ($latterLine)');
@@ -564,7 +565,7 @@ class Incompatibility {
   String _terseRef(
     Term term,
     Map<String, PackageDetail>? details,
-    String Function(String)? formatName,
+    String Function(String) formatName,
   ) => term.package.toRef().format(
     detail: details?[term.package.name],
     formatName: formatName,
@@ -578,7 +579,7 @@ class Incompatibility {
     Term term,
     Map<String, PackageDetail>? details, {
     bool allowEvery = false,
-    String Function(String)? formatName,
+    required String Function(String) formatName,
   }) {
     if (allowEvery && term.constraint.isAny) {
       return 'every version of ${_terseRef(term, details, formatName)}';

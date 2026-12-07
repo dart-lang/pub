@@ -80,14 +80,10 @@ class _Writer {
   // those incompatibilities.
   final _lineNumbers = <Incompatibility, int>{};
 
-  final String Function(String)? _formatPackageName =
-      canUseAnsiCodes ? log.cyan : null;
-
   String _format(
     Incompatibility incompatibility, [
     Map<String, PackageDetail>? details,
-  ]) =>
-      incompatibility.format(details: details, formatName: _formatPackageName);
+  ]) => incompatibility.format(details: details, formatName: log.cyan);
 
   String _formatAnd(
     Incompatibility first,
@@ -100,7 +96,7 @@ class _Writer {
     details: details,
     thisLine: thisLine,
     otherLine: otherLine,
-    formatName: _formatPackageName,
+    formatName: log.cyan,
   );
 
   _Writer(this._root) {

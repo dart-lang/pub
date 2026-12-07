@@ -11,6 +11,8 @@ import 'source/root.dart';
 import 'system_cache.dart';
 import 'utils.dart';
 
+String _identity(String name) => name;
+
 /// A reference to a [Package], but not any particular version(s) of it.
 ///
 /// It knows the [name] of a package and a [Description] that is connected
@@ -35,9 +37,12 @@ class PackageRef {
 
   /// Returns a string representation of `this`, optionally applying
   /// [formatName] to [name].
-  String format({PackageDetail? detail, String Function(String)? formatName}) {
+  String format({
+    PackageDetail? detail,
+    String Function(String) formatName = _identity,
+  }) {
     detail ??= PackageDetail.defaults;
-    final formattedName = formatName?.call(name) ?? name;
+    final formattedName = formatName(name);
     if (isRoot) return formattedName;
 
     final buffer = StringBuffer(formattedName);
@@ -163,10 +168,13 @@ class PackageRange {
 
   /// Returns a string representation of `this`, optionally applying
   /// [formatName] to [name].
-  String format({PackageDetail? detail, String Function(String)? formatName}) {
+  String format({
+    PackageDetail? detail,
+    String Function(String) formatName = _identity,
+  }) {
     detail ??= PackageDetail.defaults;
 
-    final buffer = StringBuffer(formatName?.call(name) ?? name);
+    final buffer = StringBuffer(formatName(name));
     if (detail.showVersion ?? _showVersionConstraint) {
       buffer.write(' ${constraint.asCompatibleWithIfPossible()}');
     }
