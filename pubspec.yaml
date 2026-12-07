@@ -24,13 +24,7 @@ dependencies:
   pool: ^1.0.0
   pub_semver: ^2.2.0
   shelf: ^1.4.2
-  # TODO(https://github.com/dart-lang/tools/pull/2710): Depend on the hosted
-  # `^0.2.5` once `package:sigstore/provenance.dart` is published.
-  sigstore:
-    git:
-      url: https://github.com/dart-lang/tools.git
-      ref: 76fb61c739ed8bcb126ae6cd094a2bf036924a59
-      path: pkgs/sigstore
+  sigstore: ^0.2.5
   source_span: ^1.10.2
   stack_trace: ^1.12.1
   tar: ^2.0.0

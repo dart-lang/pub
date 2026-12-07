@@ -372,12 +372,11 @@ packages:
   sigstore:
     dependency: "direct main"
     description:
-      path: "pkgs/sigstore"
-      ref: "76fb61c739ed8bcb126ae6cd094a2bf036924a59"
-      resolved-ref: "76fb61c739ed8bcb126ae6cd094a2bf036924a59"
-      url: "https://github.com/dart-lang/tools.git"
-    source: git
-    version: "0.2.5-wip"
+      name: sigstore
+      sha256: a11e8c687ee2b08e19945562a809f24e764a63726a8c55fd4613429b82a5cc1f
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.2.5"
   source_map_stack_trace:
     dependency: transitive
     description:
