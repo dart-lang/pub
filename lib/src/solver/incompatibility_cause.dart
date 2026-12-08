@@ -102,7 +102,23 @@ class SdkIncompatibilityCause extends IncompatibilityCause {
   bool get noNullSafetyCause =>
       sdk.isDartSdk &&
       !LanguageVersion.fromSdkConstraint(constraint).supportsNullSafety &&
-      sdk.version! >= Version(3, 0, 0).firstPreRelease;
+      sdk.version! >= Version(3, 0, 0).firstPreRelease &&
+      sdk.version! < Version(4, 0, 0).firstPreRelease;
+
+  bool get preDart3Cause =>
+      sdk.isDartSdk &&
+      sdk.version! >= Version(4, 0, 0).firstPreRelease &&
+      _allRangesRequirePreDart3(constraint);
+
+  static bool _allRangesRequirePreDart3(VersionConstraint? constraint) {
+    if (constraint == null || constraint.isEmpty) return false;
+    if (constraint is VersionUnion) {
+      return constraint.ranges.every(
+        (range) => !LanguageVersion.fromSdkConstraint(range).isSupportedByDart4,
+      );
+    }
+    return !LanguageVersion.fromSdkConstraint(constraint).isSupportedByDart4;
+  }
 
   @override
   String? get notice {
@@ -120,6 +136,12 @@ class SdkIncompatibilityCause extends IncompatibilityCause {
 
   @override
   String? get hint {
+    if (preDart3Cause) {
+      return 'The lower bound of "sdk: \'$constraint\'" must be 3.0.0'
+          ' or higher.\n'
+          'Dart 4.0 dropped support for pre-3.0 language versions.\n'
+          'For details, see https://dart.dev/resources/dart-3-migration';
+    }
     if (noNullSafetyCause) {
       return 'The lower bound of "sdk: \'$constraint\'" must be 2.12.0'
           ' or higher to enable null safety.'

@@ -486,9 +486,14 @@ class PackageLister {
     final constraint = pubspec.sdkConstraints[sdk.identifier];
     if (constraint == null) return true;
 
-    return sdk.isAvailable &&
-        constraint.effectiveConstraint.allows(
-          sdkOverrides[sdk.identifier] ?? sdk.version!,
-        );
+    if (!sdk.isAvailable) return false;
+    final sdkVersion = sdkOverrides[sdk.identifier] ?? sdk.version!;
+    if (!constraint.effectiveConstraint.isAny &&
+        sdk.isDartSdk &&
+        sdkVersion.major >= 4 &&
+        !constraint.languageVersion.isSupportedByDart4) {
+      return false;
+    }
+    return constraint.effectiveConstraint.allows(sdkVersion);
   }
 }

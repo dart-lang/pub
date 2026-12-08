@@ -139,7 +139,9 @@ class GlobalPackages {
         sources: cache.sources,
         sdkConstraints: {
           'dart': SdkConstraint.interpretDartSdkConstraint(
-            VersionConstraint.parse('>=2.12.0'),
+            VersionConstraint.parse(
+              sdk.version.major >= 4 ? '>=3.0.0' : '>=2.12.0',
+            ),
             defaultUpperBoundConstraint: null,
           ),
         },

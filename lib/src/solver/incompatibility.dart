@@ -125,6 +125,9 @@ class Incompatibility {
         } else {
           if (cause.sdk.name != 'Dart') buffer.write('${cause.sdk.name} ');
           buffer.write('SDK version ${cause.constraint}');
+          if (cause.preDart3Cause) {
+            buffer.write(' (pre-3.0 language version)');
+          }
         }
       }
       return buffer.toString();
@@ -469,6 +472,9 @@ class Incompatibility {
         } else {
           if (cause.sdk.name != 'Dart') buffer.write('${cause.sdk.name} ');
           buffer.write('SDK version ${cause.constraint}');
+          if (cause.preDart3Cause) {
+            buffer.write(' (pre-3.0 language version)');
+          }
         }
       }
     } else if (latterCause is NoVersionsIncompatibilityCause) {
