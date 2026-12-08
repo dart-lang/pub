@@ -1223,33 +1223,38 @@ Future<Uint8List> extractFileFromTarGz(
 }
 
 /// Regex matching Windows reserved DOS device names: CON, PRN, AUX, NUL,
-/// COM1-9, LPT1-9 (case-insensitive, with any extension).
+/// COM1-9, LPT1-9 (case-insensitive, with optional spaces/extension).
 final _windowsDeviceName = RegExp(
-  r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$',
+  r'^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\..*)?$',
   caseSensitive: false,
 );
 
 /// Extracts a `.tar.gz` file from [stream] to [destination].
 ///
 /// Only regular files and directories are extracted; symlinks, hardlinks, and
-/// special files are safely ignored.
+/// special files are skipped.
+///
+/// Throws a [FormatException] if the archive contains absolute paths, `..`
+/// segments, backslashes, NUL or control characters, duplicate paths
+/// (including case-only collisions on Windows and macOS), or filenames that
+/// are invalid on Windows (`:`, reserved DOS device names, or segments ending
+/// with `.` or space) when extracting on Windows.
 Future<void> extractTarGz(Stream<List<int>> stream, String destination) async {
   log.fine('Extracting .tar.gz stream to $destination.');
 
   destination = p.normalize(p.absolute(destination));
   final reader = TarReader(stream.transform(gzipDecoder));
   final paths = <String>{};
-  final normalizedPaths = <String>{};
   final isCaseInsensitive = platform.isWindows || platform.isMacOS;
 
   while (await reader.moveNext()) {
     final entry = reader.current;
 
-    // Reject illegal characters (backslashes, colons, null bytes, control
-    // chars).
+    // Reject illegal characters (backslashes, NUL bytes, control chars, and
+    // colons on Windows).
     if (entry.name.contains('\\') ||
-        entry.name.contains(':') ||
-        entry.name.contains('\x00')) {
+        entry.name.contains('\x00') ||
+        (platform.isWindows && entry.name.contains(':'))) {
       await reader.cancel();
       throw FormatException('Invalid tar entry name: `${entry.name}`');
     }
@@ -1275,29 +1280,35 @@ Future<void> extractTarGz(Stream<List<int>> stream, String destination) async {
       throw FormatException('Invalid tar entry: `${entry.name}`');
     }
 
-    // Reject Windows DOS device names and trailing dots/spaces.
-    for (final segment in segments) {
-      if (_windowsDeviceName.hasMatch(segment) ||
-          segment.endsWith('.') ||
-          segment.endsWith(' ')) {
-        await reader.cancel();
-        throw FormatException(
-          'Invalid filename segment `$segment` in `${entry.name}`',
-        );
+    // On Windows, reject reserved DOS device names and trailing dots/spaces
+    // (which Win32 silently strips).
+    if (platform.isWindows) {
+      for (final segment in segments) {
+        if (_windowsDeviceName.hasMatch(segment) ||
+            segment.endsWith('.') ||
+            segment.endsWith(' ')) {
+          await reader.cancel();
+          throw FormatException(
+            'Invalid filename segment `$segment` in `${entry.name}`',
+          );
+        }
       }
     }
 
     final filePath = p.normalize(p.joinAll([destination, ...segments]));
 
+    // Defense in depth: verify the normalized path remains within destination
+    // (allowing `.` only as a directory entry).
     if (!p.isWithin(destination, filePath) &&
         !(entry.type == TypeFlag.dir && p.equals(destination, filePath))) {
       await reader.cancel();
       throw FormatException('Invalid tar entry: `${entry.name}`');
     }
 
-    // Guard against duplicate paths and case-folding collisions.
+    // Guard against duplicate paths (and case-folding collisions on Windows
+    // and macOS).
     final pathKey = isCaseInsensitive ? filePath.toLowerCase() : filePath;
-    if (!paths.add(filePath) || !normalizedPaths.add(pathKey)) {
+    if (!paths.add(pathKey)) {
       await reader.cancel();
       throw FormatException('Tar file contained duplicate path ${entry.name}');
     }

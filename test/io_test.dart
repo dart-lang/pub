@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:pub/src/exceptions.dart';
 import 'package:pub/src/io.dart';
 import 'package:pub/src/path.dart';
+import 'package:pub/src/platform_info.dart';
 import 'package:tar/tar.dart';
 import 'package:test/test.dart';
 
@@ -554,76 +555,193 @@ void main() {
       });
     });
 
-    test('throws on colon in entry name', () {
+    test('throws on colon in entry name on Windows', () {
+      return withPlatform(
+        () => withTempDir((tempDir) async {
+          final entry = Stream<TarEntry>.value(
+            TarEntry.data(
+              TarHeader(
+                name: 'lib/file.dart:stream',
+                typeFlag: TypeFlag.reg,
+                mode: _defaultMode,
+              ),
+              utf8.encode('payload'),
+            ),
+          );
+
+          await expectLater(
+            extractTarGz(
+              entry.transform(tarWriter).transform(gzip.encoder),
+              tempDir,
+            ),
+            throwsA(isA<FormatException>()),
+          );
+        }),
+        platform: PlatformInfo.override(
+          isWindows: true,
+          isMacOS: false,
+          isLinux: false,
+        ),
+      );
+    });
+
+    test('throws on Windows reserved DOS device names on Windows', () {
+      return withPlatform(
+        () => withTempDir((tempDir) async {
+          for (final name in ['lib/aux.dart', 'lib/CON .txt']) {
+            final entry = Stream<TarEntry>.value(
+              TarEntry.data(
+                TarHeader(
+                  name: name,
+                  typeFlag: TypeFlag.reg,
+                  mode: _defaultMode,
+                ),
+                utf8.encode('payload'),
+              ),
+            );
+
+            await expectLater(
+              extractTarGz(
+                entry.transform(tarWriter).transform(gzip.encoder),
+                tempDir,
+              ),
+              throwsA(isA<FormatException>()),
+            );
+          }
+        }),
+        platform: PlatformInfo.override(
+          isWindows: true,
+          isMacOS: false,
+          isLinux: false,
+        ),
+      );
+    });
+
+    test('throws on trailing dot or space in segment on Windows', () {
+      return withPlatform(
+        () => withTempDir((tempDir) async {
+          for (final name in ['lib/file.dart.', 'lib/file.dart ']) {
+            final entry = Stream<TarEntry>.value(
+              TarEntry.data(
+                TarHeader(
+                  name: name,
+                  typeFlag: TypeFlag.reg,
+                  mode: _defaultMode,
+                ),
+                utf8.encode('payload'),
+              ),
+            );
+
+            await expectLater(
+              extractTarGz(
+                entry.transform(tarWriter).transform(gzip.encoder),
+                tempDir,
+              ),
+              throwsA(isA<FormatException>()),
+            );
+          }
+        }),
+        platform: PlatformInfo.override(
+          isWindows: true,
+          isMacOS: false,
+          isLinux: false,
+        ),
+      );
+    });
+
+    test('allows Windows-invalid filenames on non-Windows platforms', () {
       return withTempDir((tempDir) async {
-        final entry = Stream<TarEntry>.value(
+        final entries = Stream<TarEntry>.fromIterable([
           TarEntry.data(
             TarHeader(
               name: 'lib/file.dart:stream',
               typeFlag: TypeFlag.reg,
               mode: _defaultMode,
             ),
-            utf8.encode('payload'),
+            utf8.encode('colon'),
           ),
-        );
-
-        await expectLater(
-          extractTarGz(
-            entry.transform(tarWriter).transform(gzip.encoder),
-            tempDir,
-          ),
-          throwsA(isA<FormatException>()),
-        );
-      });
-    });
-
-    test('throws on Windows reserved DOS device names', () {
-      return withTempDir((tempDir) async {
-        final entry = Stream<TarEntry>.value(
           TarEntry.data(
             TarHeader(
               name: 'lib/aux.dart',
               typeFlag: TypeFlag.reg,
               mode: _defaultMode,
             ),
-            utf8.encode('payload'),
+            utf8.encode('aux'),
           ),
-        );
-
-        await expectLater(
-          extractTarGz(
-            entry.transform(tarWriter).transform(gzip.encoder),
-            tempDir,
-          ),
-          throwsA(isA<FormatException>()),
-        );
-      });
-    });
-
-    test('throws on trailing dot or space in segment', () {
-      return withTempDir((tempDir) async {
-        final entry = Stream<TarEntry>.value(
           TarEntry.data(
             TarHeader(
               name: 'lib/file.dart.',
               typeFlag: TypeFlag.reg,
               mode: _defaultMode,
             ),
-            utf8.encode('payload'),
+            utf8.encode('dot'),
           ),
+          TarEntry.data(
+            TarHeader(
+              name: 'lib/file.dart ',
+              typeFlag: TypeFlag.reg,
+              mode: _defaultMode,
+            ),
+            utf8.encode('space'),
+          ),
+        ]);
+
+        await extractTarGz(
+          entries.transform(tarWriter).transform(gzip.encoder),
+          tempDir,
         );
 
-        await expectLater(
-          extractTarGz(
-            entry.transform(tarWriter).transform(gzip.encoder),
-            tempDir,
-          ),
-          throwsA(isA<FormatException>()),
-        );
+        await d
+            .dir('lib', [
+              d.file('file.dart:stream', 'colon'),
+              d.file('aux.dart', 'aux'),
+              d.file('file.dart.', 'dot'),
+              d.file('file.dart ', 'space'),
+            ])
+            .validate(tempDir);
       });
+    }, testOn: '!windows');
+
+    test('throws on case collision on Windows and macOS', () async {
+      for (final fakePlatform in [
+        PlatformInfo.override(isWindows: true, isMacOS: false, isLinux: false),
+        PlatformInfo.override(isWindows: false, isMacOS: true, isLinux: false),
+      ]) {
+        await withPlatform(
+          () => withTempDir((tempDir) async {
+            final entry = Stream<TarEntry>.fromIterable([
+              TarEntry.data(
+                TarHeader(
+                  name: 'lib/FILE.dart',
+                  typeFlag: TypeFlag.reg,
+                  mode: _defaultMode,
+                ),
+                utf8.encode('content 1'),
+              ),
+              TarEntry.data(
+                TarHeader(
+                  name: 'lib/file.dart',
+                  typeFlag: TypeFlag.reg,
+                  mode: _defaultMode,
+                ),
+                utf8.encode('content 2'),
+              ),
+            ]);
+
+            await expectLater(
+              extractTarGz(
+                entry.transform(tarWriter).transform(gzip.encoder),
+                tempDir,
+              ),
+              throwsA(isA<FormatException>()),
+            );
+          }),
+          platform: fakePlatform,
+        );
+      }
     });
 
-    test('throws on case collision on case-insensitive platforms', () {
+    test('allows case-distinct filenames on Linux', () {
       return withTempDir((tempDir) async {
         final entry = Stream<TarEntry>.fromIterable([
           TarEntry.data(
@@ -644,17 +762,19 @@ void main() {
           ),
         ]);
 
-        if (Platform.isWindows || Platform.isMacOS) {
-          await expectLater(
-            extractTarGz(
-              entry.transform(tarWriter).transform(gzip.encoder),
-              tempDir,
-            ),
-            throwsA(isA<FormatException>()),
-          );
-        }
+        await extractTarGz(
+          entry.transform(tarWriter).transform(gzip.encoder),
+          tempDir,
+        );
+
+        await d
+            .dir('lib', [
+              d.file('FILE.dart', 'content 1'),
+              d.file('file.dart', 'content 2'),
+            ])
+            .validate(tempDir);
       });
-    });
+    }, testOn: 'linux');
 
     test('skips symlinks and hardlinks', () {
       return withTempDir((tempDir) async {
@@ -690,6 +810,8 @@ void main() {
 
     test('disallows symlink depth confusion and directory symlink escape', () {
       return withTempDir((tempDir) async {
+        final dest = p.join(tempDir, 'dest');
+        ensureDir(dest);
         final entry = Stream<TarEntry>.fromIterable([
           TarEntry.data(
             TarHeader(
@@ -721,14 +843,18 @@ void main() {
 
         await extractTarGz(
           entry.transform(tarWriter).transform(gzip.encoder),
-          tempDir,
+          dest,
         );
 
         // Directory symlinks are not created, and files are not written
-        // outside tempDir.
+        // outside dest.
+        expect(linkExists(p.join(dest, 'd1', 'd2', 'd3', 'sym_up')), isFalse);
+        expect(entryExists(p.join(tempDir, 'outside')), isFalse);
         expect(
-          linkExists(p.join(tempDir, 'd1', 'd2', 'd3', 'sym_up')),
-          isFalse,
+          fileExists(
+            p.join(dest, 'd1', 'd2', 'd3', 'sym_up', 'escape', 'pwned.txt'),
+          ),
+          isTrue,
         );
       });
     });
