@@ -175,21 +175,33 @@ class GlobalPackages {
     );
   }
 
-  void _testForHooks(Package package, String activatedPackageName) {
-    final prelude =
-        (package.name == activatedPackageName)
-            ? 'Package $activatedPackageName uses hooks.'
-            : 'The dependency of $activatedPackageName, '
-                '${package.name} uses hooks.';
-    if (fileExists(p.join(package.dir, 'hooks', 'build.dart'))) {
-      fail('''
-$prelude
+  void _warnIfUsesHooks(
+    Iterable<Package> packages,
+    String activatedPackageName,
+  ) {
+    final hookPackages =
+        {
+          for (final package in packages)
+            if (fileExists(p.join(package.dir, 'hook', 'build.dart')) ||
+                fileExists(p.join(package.dir, 'hook', 'link.dart')))
+              package.name,
+        }.sorted();
+    if (hookPackages.isEmpty) return;
 
-You currently cannot `global activate` packages relying on hooks.
-
-Follow progress in https://github.com/dart-lang/sdk/issues/60889.
-''');
-    }
+    final prelude = switch (hookPackages) {
+      [final name] when name == activatedPackageName =>
+        'Package $activatedPackageName uses hooks.',
+      [final name] =>
+        'The dependency of $activatedPackageName, $name uses hooks.',
+      _ => 'Packages using hooks: ${hookPackages.join(', ')}.',
+    };
+    log.warning(
+      "${log.yellow('Warning:')} $prelude\n"
+      '`$topLevelProgram pub global activate` does not run hooks, so '
+      'executables relying on them may fail at runtime.\n'
+      'Use `dart install` instead.\n'
+      'Learn more: https://dart.dev/go/pub-global-migration',
+    );
   }
 
   /// Makes the local package at [path] globally active.
@@ -212,13 +224,13 @@ Follow progress in https://github.com/dart-lang/sdk/issues/60889.
     await entrypoint.acquireDependencies(SolveType.get);
     final activatedPackage = entrypoint.workPackage;
     final name = activatedPackage.name;
-    for (final package in (await entrypoint.packageGraph)
-        .transitiveDependencies(
-          name,
-          followDevDependenciesFromPackage: false,
-        )) {
-      _testForHooks(package, name);
-    }
+    _warnIfUsesHooks(
+      (await entrypoint.packageGraph).transitiveDependencies(
+        name,
+        followDevDependenciesFromPackage: false,
+      ),
+      name,
+    );
     _describeActive(name, cache);
 
     // Write a lockfile that points to the local package.
@@ -295,8 +307,8 @@ Follow progress in https://github.com/dart-lang/sdk/issues/60889.
 
     // Because we know that the dummy package never is a workspace we can
     // iterate all packages.
-    for (final package in result.packages) {
-      _testForHooks(
+    _warnIfUsesHooks([
+      for (final package in result.packages)
         // TODO(sigurdm): refactor PackageGraph to make it possible to query
         // without loading the entrypoint.
         Package(
@@ -304,9 +316,7 @@ Follow progress in https://github.com/dart-lang/sdk/issues/60889.
           cache.getDirectory(package),
           [],
         ),
-        name,
-      );
-    }
+    ], name);
 
     final sameVersions =
         originalLockFile != null && originalLockFile.samePackageIds(lockFile);
