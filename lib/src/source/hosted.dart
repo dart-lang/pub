@@ -512,11 +512,39 @@ class HostedSource extends CachedSource {
 
       if (is304) {
         final versions = cachedListing!.versions;
-        cache.hostedCache._responseCache[ref] = _CachedVersionListing(
-          DateTime.now().toUtc(),
-          versions,
-          etag: etag,
-        );
+        final now = DateTime.now().toUtc();
+        final age = now.difference(cachedListing.timestamp);
+        if (age.isNegative || age >= const Duration(days: 1)) {
+          try {
+            final cachedDoc = jsonDecode(
+              readTextFile(_versionListingCachePath(ref, cache)),
+            );
+            if (cachedDoc is Map<String, dynamic>) {
+              final diskEtag = cachedDoc['_etag'];
+              if (diskEtag is String && diskEtag.trim() == etag) {
+                await _cacheVersionListingResponse(
+                  cachedDoc,
+                  ref,
+                  cache,
+                  etag: etag,
+                );
+              }
+            }
+          } on io.IOException catch (e) {
+            // Not being able to update this cache is not fatal.
+            log.fine('Failed updating cache file timestamp. $e');
+          } on FormatException catch (e) {
+            log.fine('Failed updating cache file timestamp. $e');
+          } finally {
+            cache.hostedCache._responseCache.remove(ref);
+          }
+        } else {
+          cache.hostedCache._responseCache[ref] = _CachedVersionListing(
+            now,
+            versions,
+            etag: etag,
+          );
+        }
         log.io('Version listing for "$packageName" is not modified (304).');
         return versions;
       }
@@ -870,10 +898,19 @@ class HostedSource extends CachedSource {
   }
 
   /// If a cached version listing response for [ref] exists on disk and is less
-  /// than [maxAge] old it is parsed and returned along with its `_etag` (if
-  /// present and valid).
+  /// than [maxAge] old it is parsed, stored in
+  /// [HostedSourceCache._responseCache], and returned along with its `_etag`
+  /// (if present and valid).
   ///
-  /// Otherwise deletes a cached response if it exists and returns `null`.
+  /// The cache entry's age is measured from the earlier of its `_fetchedAt`
+  /// timestamp and the file's modification time. If the cached response is
+  /// older than [maxAge], it is kept on disk and in
+  /// [HostedSourceCache._responseCache] (so a subsequent fetch can still send
+  /// `If-None-Match` and reuse the parsed listing on `304 Not Modified`), and
+  /// `null` is returned.
+  ///
+  /// If the cached file on disk is corrupted, it is deleted and `null` is
+  /// returned.
   ///
   /// If [maxAge] is not given, we will try to get the cached version no matter
   /// how old it is.
@@ -882,20 +919,11 @@ class HostedSource extends CachedSource {
     SystemCache cache, {
     Duration? maxAge,
   }) {
-    final cachedInfo = cache.hostedCache._responseCache[ref];
-    if (cachedInfo != null) {
-      final cacheAge = DateTime.now().difference(cachedInfo.timestamp);
-      if (maxAge == null || (!cacheAge.isNegative && maxAge > cacheAge)) {
-        // The cached value is not too old.
-        return cachedInfo;
-      }
-    }
-    final cachePath = _versionListingCachePath(ref, cache);
-    final stat = io.File(cachePath).statSync();
-    final now = DateTime.now();
-    if (stat.type == io.FileSystemEntityType.file) {
-      final fileAge = now.difference(stat.modified);
-      if (maxAge == null || (!fileAge.isNegative && fileAge < maxAge)) {
+    var cachedInfo = cache.hostedCache._responseCache[ref];
+    if (cachedInfo == null) {
+      final cachePath = _versionListingCachePath(ref, cache);
+      final stat = io.File(cachePath).statSync();
+      if (stat.type == io.FileSystemEntityType.file) {
         try {
           final cachedDoc = jsonDecode(readTextFile(cachePath));
           if (cachedDoc is! Map) {
@@ -910,44 +938,41 @@ class HostedSource extends CachedSource {
             );
           }
           final parsedTimestamp = DateTime.parse(timestamp);
-          final cacheAge = DateTime.now().difference(parsedTimestamp);
-          if (maxAge != null && (cacheAge.isNegative || cacheAge > maxAge)) {
-            // Too old according to internal timestamp - delete.
-            tryDeleteEntry(cachePath);
-            cache.hostedCache._responseCache.remove(ref);
-          } else {
-            final res = _versionInfoFromPackageListing(
-              cachedDoc,
-              ref,
-              Uri.file(cachePath),
-              cache,
-            );
-            final rawEtag = cachedDoc['_etag'];
-            final validEtag =
-                rawEtag is String && _isValidETag(rawEtag)
-                    ? rawEtag.trim()
-                    : null;
-            final listing = _CachedVersionListing(
-              parsedTimestamp,
-              res,
-              etag: validEtag,
-            );
-            cache.hostedCache._responseCache[ref] = listing;
-            return listing;
-          }
+          final res = _versionInfoFromPackageListing(
+            cachedDoc,
+            ref,
+            Uri.file(cachePath),
+            cache,
+          );
+          final rawEtag = cachedDoc['_etag'];
+          final validEtag =
+              rawEtag is String && _isValidETag(rawEtag)
+                  ? rawEtag.trim()
+                  : null;
+          final effectiveTimestamp =
+              parsedTimestamp.isBefore(stat.modified)
+                  ? parsedTimestamp
+                  : stat.modified;
+          cachedInfo = _CachedVersionListing(
+            effectiveTimestamp,
+            res,
+            etag: validEtag,
+          );
+          cache.hostedCache._responseCache[ref] = cachedInfo;
         } on io.IOException {
           // Could not read the file. Delete if it exists.
           tryDeleteEntry(cachePath);
-          cache.hostedCache._responseCache.remove(ref);
         } on FormatException {
           // Decoding error - bad file or bad timestamp. Delete the file.
           tryDeleteEntry(cachePath);
-          cache.hostedCache._responseCache.remove(ref);
         }
-      } else {
-        // File too old
-        tryDeleteEntry(cachePath);
-        cache.hostedCache._responseCache.remove(ref);
+      }
+    }
+    if (cachedInfo != null) {
+      final cacheAge = DateTime.now().difference(cachedInfo.timestamp);
+      if (maxAge == null || (!cacheAge.isNegative && maxAge > cacheAge)) {
+        // The cached value is not too old.
+        return cachedInfo;
       }
     }
     return null;
