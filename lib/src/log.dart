@@ -47,25 +47,25 @@ final Transcript<_Entry> _transcript = Transcript(_maxTranscript);
 /// The currently-animated progress indicator, if any.
 Progress? _animatedProgress;
 
-final _cyan = getAnsi('\u001b[36m');
-final _green = getAnsi('\u001b[32m');
-final _magenta = getAnsi('\u001b[35m');
-final _red = getAnsi('\u001b[31m');
-final _yellow = getAnsi('\u001b[33m');
-//final _blue = getSpecial('\u001b[34m');
-final _gray = getAnsi('\u001b[38;5;245m');
+const _cyan = '\u001b[36m';
+const _green = '\u001b[32m';
+const _magenta = '\u001b[35m';
+const _red = '\u001b[31m';
+const _yellow = '\u001b[33m';
+//const _blue = '\u001b[34m';
+const _gray = '\u001b[38;5;245m';
 
-final _none = getAnsi('\u001b[0m');
-final _noColor = getAnsi('\u001b[39m');
-final _bold = getAnsi('\u001b[1m');
-final _link = getAnsi('\u001b]8;;');
-final _esc = getAnsi('\u001b\\');
+const _none = '\u001b[0m';
+const _noColor = '\u001b[39m';
+const _bold = '\u001b[1m';
+const _link = '\u001b]8;;';
+const _esc = '\u001b\\';
 
 /// An ANSI escape code to erase the entire current line.
-final eraseLine = getAnsi('\u001b[2K');
+String get eraseLine => getAnsi('\u001b[2K');
 
 /// An ANSI escape code to erase from the cursor to the end of the line.
-final eraseToLineEnd = getAnsi('\u001b[0K');
+String get eraseToLineEnd => getAnsi('\u001b[0K');
 
 /// An enum type for defining the different logging levels a given message can
 /// be associated with.
@@ -531,19 +531,30 @@ void unmuteProgress() {
 /// on a platform that supports that.
 ///
 /// Use this to provide clickable links in terminal output.
-String link(String text, String url) => '$_link$url$_esc$text$_link$_esc';
+String link(String text, String url) {
+  if (!canUseAnsiCodes) return text;
+  return '$_link$url$_esc$text$_link$_esc';
+}
 
 /// Wraps [text] in the ANSI escape codes to make it bold when on a platform
 /// that supports that.
 ///
 /// Use this to highlight the most important piece of a long chunk of text.
-String bold(String text) => '$_bold$text$_none';
+///
+/// This is resilient to [text] containing colors or nested bold text.
+String bold(String text) {
+  if (!canUseAnsiCodes) return text;
+  return '$_bold${text.replaceAll(_none, '$_none$_bold')}$_none';
+}
 
 /// Wraps [text] in the ANSI escape codes to make it gray when on a platform
 /// that supports that.
 ///
 /// Use this for text that's less important than the text around it.
-String gray(String text) => '$_gray$text$_none';
+String gray(String text) {
+  if (!canUseAnsiCodes) return text;
+  return '$_gray$text$_none';
+}
 
 /// Wraps [text] in the ANSI escape codes to color it cyan when on a platform
 /// that supports that.
@@ -581,11 +592,11 @@ String yellow(String text) => _addColor(text, _yellow);
 ///
 /// This is resilient to the text containing other colors or bold text.
 String _addColor(String text, String colorCode) {
+  if (!canUseAnsiCodes) return text;
   return colorCode +
       text
-          .toString()
           .replaceAll(_none, _none + colorCode)
-          .replaceAll(_noColor, _none + colorCode) +
+          .replaceAll(_noColor, colorCode) +
       _noColor;
 }
 

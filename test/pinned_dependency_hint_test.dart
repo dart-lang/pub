@@ -76,6 +76,14 @@ void main() {
           'flutter_foo from the flutter SDK.',
         ),
       );
+      await pubGet(
+        args: ['--color'],
+        environment: {'FLUTTER_ROOT': p.join(d.sandbox, 'flutter')},
+        error: contains(
+          'Note: \u001b[36mtool\u001b[39m is pinned to version 1.0.0 by '
+          '\u001b[36mflutter_foo\u001b[39m from the flutter SDK.',
+        ),
+      );
     },
   );
 }
