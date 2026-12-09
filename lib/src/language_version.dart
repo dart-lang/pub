@@ -63,6 +63,8 @@ class LanguageVersion implements Comparable<LanguageVersion> {
 
   bool get supportsNullSafety => this >= firstVersionWithNullSafety;
 
+  bool get isSupportedByDart4 => this >= firstVersionSupportedByDart4;
+
   bool get supportsWorkspaces => this >= firstVersionWithWorkspaces;
 
   bool get supportsWorkspaceGlobs => this >= firstVersionWithWorkspaceGlobs;
@@ -111,6 +113,7 @@ class LanguageVersion implements Comparable<LanguageVersion> {
   static const defaultLanguageVersion = LanguageVersion(2, 7);
   static const firstVersionWithNullSafety = LanguageVersion(2, 12);
   static const firstVersionWithShorterHostedSyntax = LanguageVersion(2, 15);
+  static const firstVersionSupportedByDart4 = LanguageVersion(3, 0);
   static const firstVersionWithWorkspaces = LanguageVersion(3, 5);
   static const firstVersionWithWorkspaceGlobs = LanguageVersion(3, 11);
   static const firstVersionWithTagPattern = LanguageVersion(3, 9);
