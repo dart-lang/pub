@@ -1449,6 +1449,117 @@ class HostedSource extends CachedSource {
     writeTextFile(path, provenance);
   }
 
+  /// Reads `pubspec.yaml` of a previously locked package [id], verified
+  /// against the `sha256` recorded in [id]'s [ResolvedHostedDescription].
+  ///
+  /// Uses the local `PUB_CACHE` when [id] is already cached and its cached
+  /// content-hash matches `id.description.sha256` (when present). Otherwise,
+  /// when online and `id.description.sha256 != null`, downloads the archive to
+  /// a temporary directory, verifies its SHA-256 matches the locked digest, and
+  /// parses `pubspec.yaml`.
+  ///
+  /// Throws [DataException] if the downloaded archive's SHA-256
+  /// does not match the locked `sha256`. Returns `null` if the archive cannot
+  /// be inspected (for example, offline with a cold cache, a legacy lockfile
+  /// without `sha256`, or a version no longer listed on the server).
+  Future<Pubspec?> readLockedPubspec(PackageId id, SystemCache cache) async {
+    final resolved = id.description;
+    if (resolved is! ResolvedHostedDescription) {
+      throw ArgumentError('Wrong source');
+    }
+    final description = resolved.description;
+    final lockedSha256 = resolved.sha256;
+    final packageDir = getDirectoryInCache(id, cache);
+
+    if (dirExists(packageDir)) {
+      final cachedSha256 = sha256FromCache(id, cache);
+      if (lockedSha256 == null ||
+          (cachedSha256 != null &&
+              fixedTimeBytesEquals(cachedSha256, lockedSha256))) {
+        return _tryReadExtractedPubspec(packageDir, cache);
+      }
+    }
+
+    if (cache.isOffline || lockedSha256 == null) {
+      return null;
+    }
+
+    final versions = await cache.hostedCache.scheduler.schedule(
+      HostedRefAndCache(id.toRef(), cache),
+    );
+    final versionInfo = versions.firstWhereOrNull(
+      (i) => i.version == id.version,
+    );
+    if (versionInfo == null) {
+      return null;
+    }
+
+    final archiveUrl = versionInfo.archiveUrl;
+    final expectedDigest = Digest(lockedSha256);
+
+    return await withTempDir((tempDir) async {
+      final archivePath = p.join(tempDir, '${id.name}-${id.version}.tar.gz');
+      final extractDir = p.join(tempDir, 'extracted');
+
+      try {
+        await withAuthenticatedClient(cache, Uri.parse(description.url), (
+          client,
+        ) async {
+          await retryForHttp('downloading "$archiveUrl"', () async {
+            final request = http.Request('GET', archiveUrl);
+            final response = await client.fetchAsStream(request);
+
+            Stream<List<int>> stream = response.stream;
+            if (_isDart2Wasm) {
+              stream = stream.map(Uint8List.fromList);
+            }
+
+            final output = _SingleValueSink<Digest>();
+            final input = sha256.startChunkedConversion(output);
+            Stream<List<int>> hashedStream() async* {
+              await for (final chunk in stream) {
+                input.add(chunk);
+                yield chunk;
+              }
+              input.close();
+              if (output.value != expectedDigest) {
+                throw PackageIntegrityException('''
+Downloaded archive for previously locked ${id.name}-${id.version} did not match the sha256 recorded in pubspec.lock.
+
+This indicates tampering or corruption on the package repository: `${description.url}`.
+
+See $contentHashesDocumentationUrl.
+''');
+              }
+            }
+
+            await createFileFromStream(hashedStream(), archivePath);
+          });
+        });
+      } on PackageIntegrityException catch (e) {
+        dataError(e.message);
+      } on Exception catch (e) {
+        log.fine(
+          'Could not download previously locked ${id.name}-${id.version} '
+          'to check provenance continuity: $e',
+        );
+        return null;
+      }
+
+      try {
+        await extractTarGz(readBinaryFileAsStream(archivePath), extractDir);
+      } on FormatException catch (e) {
+        log.fine(
+          'Could not extract previously locked ${id.name}-${id.version}: '
+          '${e.message}',
+        );
+        return null;
+      }
+
+      return _tryReadExtractedPubspec(extractDir, cache);
+    });
+  }
+
   /// Re-downloads all packages that have been previously downloaded into the
   /// system cache from any server.
   ///
