@@ -43,7 +43,7 @@ class PubEmbeddableCommand extends PubCommand implements PubTopLevel {
   @override
   String get description => 'Work with packages.';
   @override
-  String get docUrl => 'https://dart.dev/tools/pub/cmd/pub-global';
+  String get docUrl => 'https://dart.dev/tools/pub/cmd';
 
   @override
   String get directory => argResults.optionWithDefault('directory');
