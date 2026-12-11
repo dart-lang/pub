@@ -297,7 +297,7 @@ void main() {
         d.dir('lib'),
       ]).create();
 
-      await pubCommand(command);
+      await pubCommand(command, output: contains('+ foo 1.2.3'));
 
       await d.dir(appPath, [
         d.packageConfigFile([
