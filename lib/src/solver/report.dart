@@ -11,6 +11,7 @@ import '../log.dart' as log;
 import '../package_name.dart';
 import '../path.dart';
 import '../pubspec.dart';
+import '../sdk.dart';
 import '../source/hosted.dart';
 import '../source/root.dart';
 import '../system_cache.dart';
@@ -49,6 +50,7 @@ class SolveReport {
   final SolveReportMode _reportMode;
 
   final bool _enforceLockfile;
+  final bool _reportPreDart3Workspace;
 
   /// The available versions of all selected packages from their source.
   ///
@@ -57,6 +59,15 @@ class SolveReport {
   ///
   /// Version list will not contain any retracted package versions.
   final Map<String, List<Version>> _availableVersions;
+
+  /// Resolved pubspecs keyed by package name.
+  final Map<String, Pubspec> _pubspecs;
+
+  /// Pubspecs belonging to the resolved workspace (empty for synthetic roots
+  /// such as cached `pub global activate` resolutions).
+  final List<Pubspec> _workspacePubspecs;
+
+  static const _maxListedPreDart3Dependencies = 5;
 
   static const maxAdvisoryFootnotesPerLine = 5;
   final advisoryDisplayHandles = <String>[];
@@ -69,13 +80,19 @@ class SolveReport {
     this._previousLockFile,
     this._newLockFile,
     this._availableVersions,
+    Map<String, Pubspec> pubspecs,
     this._cache, {
+    required Iterable<Pubspec> workspacePubspecs,
     required bool dryRun,
     required bool enforceLockfile,
     required SolveReportMode reportMode,
-  }) : _dryRun = dryRun,
+    bool reportPreDart3Workspace = true,
+  }) : _pubspecs = Map.of(pubspecs),
+       _workspacePubspecs = List.of(workspacePubspecs),
+       _dryRun = dryRun,
        _reportMode = reportMode,
-       _enforceLockfile = enforceLockfile;
+       _enforceLockfile = enforceLockfile,
+       _reportPreDart3Workspace = reportPreDart3Workspace;
 
   /// Displays a report of the results of the version resolution in
   /// [_newLockFile] relative to the [_previousLockFile] file.
@@ -225,6 +242,7 @@ $contentHashesDocumentationUrl
         await reportDiscontinued();
         reportAdvisories();
         reportOutdated();
+        reportPreDart3LanguageVersions();
     }
   }
 
@@ -334,6 +352,113 @@ $contentHashesDocumentationUrl
         message('  [^$footnote]: ${advisoryDisplayHandles[footnote]}');
       }
     }
+  }
+
+  /// Displays a compact notice on Dart 3.x when workspace packages or resolved
+  /// dependencies select a pre-3.0 Dart language version.
+  void reportPreDart3LanguageVersions() {
+    if (sdk.version.major != 3) return;
+
+    final preDart3Workspace =
+        _reportPreDart3Workspace
+            ? (_workspacePubspecs.where(_hasPreDart3LanguageVersion).toList()
+              ..sort((a, b) => a.name.compareTo(b.name)))
+            : const <Pubspec>[];
+
+    final directDependencyNames = {
+      for (final pubspec
+          in _workspacePubspecs.isEmpty
+              ? [_rootPubspec]
+              : _workspacePubspecs) ...[
+        ...pubspec.dependencies.keys,
+        ...pubspec.devDependencies.keys,
+      ],
+    };
+
+    final direct = <String>[];
+    final transitive = <String>[];
+    for (final id in _newLockFile.packages.values) {
+      if (id.isRoot) continue;
+      if (!_hasPreDart3LanguageVersion(_pubspecs[id.name]!)) continue;
+      if (directDependencyNames.contains(id.name)) {
+        direct.add(id.name);
+      } else {
+        transitive.add(id.name);
+      }
+    }
+    direct.sort();
+    transitive.sort();
+
+    if (preDart3Workspace.isEmpty && direct.isEmpty && transitive.isEmpty) {
+      return;
+    }
+
+    final lines = <String>[];
+    for (final pubspec in preDart3Workspace) {
+      lines.add(
+        '`${pubspec.name}` has Dart SDK constraint '
+        '`${pubspec.dartSdkConstraint.originalConstraint}` '
+        '(language version ${pubspec.languageVersion}).',
+      );
+    }
+    if (direct.isNotEmpty || transitive.isNotEmpty) {
+      lines.add(_formatPreDart3DependenciesLine(direct, transitive));
+    }
+    lines.add('Dart 4.0 will drop support for pre-3.0 language versions.');
+    if (preDart3Workspace.isNotEmpty) {
+      lines.add(
+        'Raise `environment.sdk` to at least `3.0.0` (for example, `^3.0.0`).',
+      );
+    }
+    lines.add('For details, see https://dart.dev/resources/dart-3-migration');
+    message(lines.join('\n'));
+  }
+
+  static bool _hasPreDart3LanguageVersion(Pubspec pubspec) {
+    final constraint = pubspec.sdkConstraints['dart'];
+    if (constraint == null || constraint.effectiveConstraint.isAny) {
+      return false;
+    }
+    return !constraint.languageVersion.isSupportedByDart4;
+  }
+
+  static String _formatPreDart3DependenciesLine(
+    List<String> direct,
+    List<String> transitive,
+  ) {
+    String countLabel(int count, String kind) {
+      final noun = pluralize('dependency', count, plural: 'dependencies');
+      return '$count $kind $noun';
+    }
+
+    if (direct.isNotEmpty && transitive.isNotEmpty) {
+      return '${countLabel(direct.length, 'direct')} '
+          '(${_formatPackageList(direct)}) and '
+          '${countLabel(transitive.length, 'transitive')} use pre-3.0 '
+          'Dart language versions.';
+    }
+    if (direct.isNotEmpty) {
+      final verb =
+          direct.length == 1
+              ? 'uses a pre-3.0 Dart language version'
+              : 'use pre-3.0 Dart language versions';
+      return '${countLabel(direct.length, 'direct')} $verb '
+          '(${_formatPackageList(direct)}).';
+    }
+    final verb =
+        transitive.length == 1
+            ? 'uses a pre-3.0 Dart language version'
+            : 'use pre-3.0 Dart language versions';
+    return '${countLabel(transitive.length, 'transitive')} $verb.';
+  }
+
+  static String _formatPackageList(List<String> names) {
+    if (names.length <= _maxListedPreDart3Dependencies) {
+      return names.join(', ');
+    }
+    final remaining = names.length - _maxListedPreDart3Dependencies;
+    final shown = names.take(_maxListedPreDart3Dependencies).join(', ');
+    return '$shown, and $remaining more';
   }
 
   static DependencyType dependencyType(LockFile lockFile, String name) =>
