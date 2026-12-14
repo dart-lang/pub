@@ -61,7 +61,7 @@ Your version $currentVersion is earlier than that.''');
     if (noPrerelease != previousVersion.nextMajor &&
         noPrerelease != previousVersion.nextMinor &&
         noPrerelease != previousVersion.nextPatch &&
-        currentVersion.withoutBuild() != previousVersion) {
+        currentVersion.withoutBuild() != previousVersion.withoutBuild()) {
       final hint = '''
 The previous version is $previousVersion.
 

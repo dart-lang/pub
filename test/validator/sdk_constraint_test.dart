@@ -125,5 +125,41 @@ environment:
 '''),
       );
     });
+
+    test(
+      'Does not hint about <5.0.0 on Dart 3 for a ^3.0.0 constraint',
+      () async {
+        await d.dir(appPath, [
+          d.rawPubspec({
+            'name': 'test_pkg',
+            'version': '1.0.0',
+            'environment': {'sdk': '^3.0.0'},
+          }),
+        ]).create();
+        await expectValidationDeprecated(sdkConstraint);
+      },
+    );
+
+    test('Gives a hint on Dart 4 if package has a <4.0.0 constraint '
+        'that is interpreted as <5.0.0', () async {
+      await servePackages();
+      await d
+          .validPackage(
+            pubspecExtras: {
+              'environment': {'sdk': '^3.0.0'},
+            },
+          )
+          .create();
+      await expectValidationHint(
+        "The declared SDK constraint is '^3.0.0', "
+        "this is interpreted as '>=3.0.0 <5.0.0'.\n"
+        '  \n'
+        '  Consider updating the SDK constraint to:\n'
+        '  \n'
+        '  environment:\n'
+        "    sdk: '>=3.0.0 <5.0.0'\n",
+        environment: {'_PUB_TEST_SDK_VERSION': '4.0.0'},
+      );
+    });
   });
 }

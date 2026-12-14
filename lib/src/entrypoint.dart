@@ -1434,9 +1434,21 @@ environment:
 See https://dart.dev/go/sdk-constraint
 ''');
     }
-    if (!LanguageVersion.fromSdkConstraint(
+    final languageVersion = LanguageVersion.fromSdkConstraint(
       dartSdkConstraint,
-    ).supportsNullSafety) {
+    );
+    if (sdk.version.major >= 4 && !languageVersion.isSupportedByDart4) {
+      final originalConstraint = pubspec.dartSdkConstraint.originalConstraint;
+      throw DataException('''
+The lower bound of "sdk: '$originalConstraint'" must be 3.0.0
+or higher.
+
+The current Dart SDK (${sdk.version}) only supports language versions 3.0 and higher.
+
+For details, see https://dart.dev/resources/dart-3-migration
+''');
+    }
+    if (!languageVersion.supportsNullSafety) {
       throw DataException('''
 The lower bound of "sdk: '$dartSdkConstraint'" must be 2.12.0'
 or higher to enable null safety.

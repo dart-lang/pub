@@ -15,7 +15,7 @@ jobs:
       with:
         fetch-depth: 0 # Check out everything to be able to tag.
         persist-credentials: false
-    - uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d
+    - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
       with:
         sdk: stable
     - id: install

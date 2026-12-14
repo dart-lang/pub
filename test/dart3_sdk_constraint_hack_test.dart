@@ -125,18 +125,28 @@ void main() {
 
   test('The bound of ">=2.12.0 <3.0.0" is not '
       'compatible with prereleases of dart 4', () async {
-    await d.dir(appPath, [
-      d.pubspec({
-        'name': 'myapp',
+    final server = await servePackages();
+    server.serve(
+      'foo',
+      '1.0.0',
+      pubspec: {
         'environment': {'sdk': '>=2.12.0 <3.0.0'},
-      }),
-    ]).create();
+      },
+    );
+    await d
+        .appDir(
+          dependencies: {'foo': 'any'},
+          pubspec: {
+            'environment': {'sdk': '^3.0.0'},
+          },
+        )
+        .create();
 
     await pubGet(
       environment: {'_PUB_TEST_SDK_VERSION': '4.0.0-alpha'},
       error: contains(
-        'Because myapp requires SDK version >=2.12.0 <4.0.0, '
-        'version solving failed.',
+        'Because myapp depends on foo any which requires SDK version '
+        '>=2.12.0 <4.0.0 (pre-3.0 language version), version solving failed.',
       ),
     );
   });

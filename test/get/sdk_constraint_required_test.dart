@@ -65,4 +65,32 @@ For details, see https://dart.dev/null-safety
       d.nothing('.dart_tool/package_config.json'),
     ]).validate();
   });
+
+  test('pub get fails on Dart 4 with a pre-3.0 SDK constraint', () async {
+    await d.dir(appPath, [
+      d.rawPubspec({
+        'name': 'myapp',
+        'environment': {'sdk': '>=2.19.0 <5.0.0'},
+      }),
+    ]).create();
+
+    await pubGet(
+      error: '''
+The lower bound of "sdk: '>=2.19.0 <5.0.0'" must be 3.0.0
+or higher.
+
+The current Dart SDK (4.0.0) only supports language versions 3.0 and higher.
+
+For details, see https://dart.dev/resources/dart-3-migration
+''',
+      exitCode: exit_codes.DATA,
+      environment: {'_PUB_TEST_SDK_VERSION': '4.0.0'},
+    );
+
+    await d.dir(appPath, [
+      d.nothing('pubspec.lock'),
+      d.nothing('packages'),
+      d.nothing('.dart_tool/package_config.json'),
+    ]).validate();
+  });
 }

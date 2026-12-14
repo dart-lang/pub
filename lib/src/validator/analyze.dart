@@ -16,14 +16,14 @@ class AnalyzeValidator extends Validator {
   static const List<String> _entriesToAnalyze = [
     'bin',
     'lib',
-    'build.dart',
-    'link.dart',
+    'hook/build.dart',
+    'hook/link.dart',
   ];
 
   @override
   Future<void> validate() async {
     final entries = _entriesToAnalyze
-        .map((dir) => p.join(package.dir, dir))
+        .map((entry) => p.joinAll([package.dir, ...entry.split('/')]))
         .where(entryExists);
     final result = await runProcess(platform.resolvedExecutable, [
       'analyze',
