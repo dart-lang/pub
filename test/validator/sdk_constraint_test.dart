@@ -104,7 +104,7 @@ void main() {
       );
     });
 
-    test('Gives a hint if package has a <3.0.0 constraint '
+    test('Does not hint if package has a pre-3.0 constraint '
         'that is interpreted as <4.0.0', () async {
       await d.dir(appPath, [
         d.rawPubspec({
@@ -113,17 +113,7 @@ void main() {
           'environment': {'sdk': '^2.19.0'},
         }),
       ]).create();
-      await expectValidationDeprecated(
-        sdkConstraint,
-        hints: anyElement('''
-The declared SDK constraint is '^2.19.0', this is interpreted as '>=2.19.0 <4.0.0'.
-
-Consider updating the SDK constraint to:
-
-environment:
-  sdk: '>=2.19.0 <4.0.0'
-'''),
-      );
+      await expectValidationDeprecated(sdkConstraint);
     });
 
     test(

@@ -48,9 +48,11 @@ class SdkConstraintValidator extends Validator {
       }
       if (
       // We only want to give this hint if there was no other problems with
-      // the sdk constraint.
+      // the sdk constraint, and avoid suggesting widening pre-3.0 constraints
+      // since Dart 4.0 drops pre-3.0 language versions.
       warnings.isEmpty &&
           errors.isEmpty &&
+          dartConstraint.languageVersion.isSupportedByDart4 &&
           originalConstraint != effectiveConstraint) {
         hints.add('''
 The declared SDK constraint is '$originalConstraint', this is interpreted as '$effectiveConstraint'.
