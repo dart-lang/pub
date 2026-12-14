@@ -26,7 +26,7 @@ void main() {
 
     expect(
       pub.stderr,
-      emits(
+      emitsThrough(
         'Warning: Executable "missing" runs '
         '"${p.join('bin', 'not_here.dart')}", which was not found in foo.',
       ),

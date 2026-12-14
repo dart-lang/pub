@@ -83,33 +83,33 @@ void main() {
     await runPub(
       args: ['global', 'activate', '-spath', p.join('pkgs', 'foo_hooks')],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: '''
+      error: contains('''
 Warning: The dependency of foo_hooks, uses_hooks uses hooks.
 `dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
 Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration''',
+Learn more: https://dart.dev/go/pub-global-migration'''),
     );
 
     await runPub(
       args: ['global', 'activate', '-spath', p.join('pkgs', 'foo_link_hook')],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: '''
+      error: contains('''
 Warning: The dependency of foo_link_hook, uses_link_hook uses hooks.
 `dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
 Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration''',
+Learn more: https://dart.dev/go/pub-global-migration'''),
     );
 
     await runPub(
       args: ['global', 'activate', '-spath', p.join('pkgs', 'foo_dev_hooks')],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: isEmpty,
+      error: isNot(contains('hook')),
     );
 
     await runPub(
       args: ['global', 'activate', '-spath', p.join('pkgs', 'foo_no_hooks')],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: isEmpty,
+      error: isNot(contains('hook')),
     );
   });
 
@@ -147,47 +147,47 @@ Learn more: https://dart.dev/go/pub-global-migration''',
     await runPub(
       args: ['global', 'activate', 'uses_hooks'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: '''
+      error: contains('''
 Warning: Package uses_hooks uses hooks.
 `dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
 Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration''',
+Learn more: https://dart.dev/go/pub-global-migration'''),
     );
 
     await runPub(
       args: ['global', 'activate', 'uses_link_hook'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: '''
+      error: contains('''
 Warning: Package uses_link_hook uses hooks.
 `dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
 Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration''',
+Learn more: https://dart.dev/go/pub-global-migration'''),
     );
 
     await runPub(
       args: ['global', 'activate', 'foo_hooks'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: '''
+      error: contains('''
 Warning: The dependency of foo_hooks, uses_hooks uses hooks.
 `dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
 Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration''',
+Learn more: https://dart.dev/go/pub-global-migration'''),
     );
 
     await runPub(
       args: ['global', 'activate', 'foo_multiple_hooks'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: '''
+      error: contains('''
 Warning: Packages using hooks: uses_hooks, uses_link_hook.
 `dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
 Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration''',
+Learn more: https://dart.dev/go/pub-global-migration'''),
     );
 
     await runPub(
       args: ['global', 'activate', 'foo_hooks_in_dev_deps'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: isEmpty,
+      error: isNot(contains('hook')),
     );
   });
 }

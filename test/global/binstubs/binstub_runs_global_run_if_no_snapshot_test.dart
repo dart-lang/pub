@@ -77,7 +77,13 @@ void main() {
       [],
       environment: getPubTestEnvironment(),
     );
-    expect(result.stderr, '');
+    expect(
+      result.stderr,
+      allOf(
+        contains('`dart pub global run` is deprecated'),
+        contains('Dart 4.0'),
+      ),
+    );
     expect(result.exitCode, 0);
     expect(result.stdout, contains('ok'));
 

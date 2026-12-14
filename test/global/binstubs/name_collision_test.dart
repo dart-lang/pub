@@ -36,7 +36,7 @@ void main() {
     expect(pub.stdout, emitsThrough('Installed executable bar.'));
     expect(
       pub.stderr,
-      emits('Executable collide1 was already installed from foo.'),
+      emitsThrough('Executable collide1 was already installed from foo.'),
     );
     expect(
       pub.stderr,

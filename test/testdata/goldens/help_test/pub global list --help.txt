@@ -4,6 +4,8 @@
 $ pub global list --help
 List globally activated packages.
 
+Deprecated: Use `dart installed` instead.
+
 Usage: pub global list <subcommand> [arguments...]
 -h, --help    Print this usage information.
 

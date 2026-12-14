@@ -44,11 +44,11 @@ sdks: {}
       // Activating it again suggests deactivating the package.
       await runPub(
         args: ['global', 'activate', 'foo'],
-        error: '''
+        error: contains('''
 Could not find `foo` in `$lockFilePath`.
 Your Pub cache might be corrupted.
 
-Consider `dart pub global deactivate foo`''',
+Consider `dart pub global deactivate foo`'''),
         exitCode: 1,
       );
 
