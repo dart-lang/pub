@@ -345,6 +345,8 @@ String _filter(String input) {
         r'file://$SANDBOX',
       )
       .replaceAll(d.sandbox, r'$SANDBOX')
+      // JSON output escapes Windows path separators as `\\`.
+      .replaceAll(Platform.isWindows ? r'\\' : Platform.pathSeparator, '/')
       .replaceAll(Platform.pathSeparator, '/')
       .replaceAll(Platform.operatingSystem, r'$OS')
       .replaceAll(':${globalServer.port}', ':\$PORT')
