@@ -179,8 +179,9 @@ class GlobalPackages {
 
   void _warnIfUsesHooks(
     Iterable<Package> packages,
-    String activatedPackageName,
-  ) {
+    String activatedPackageName, {
+    required bool includeMigrationHint,
+  }) {
     final hookPackages =
         {
           for (final package in packages)
@@ -197,12 +198,15 @@ class GlobalPackages {
         'The dependency of $activatedPackageName, $name uses hooks.',
       _ => 'Packages using hooks: ${hookPackages.join(', ')}.',
     };
+    final migrationHint =
+        includeMigrationHint
+            ? '\nUse `dart install` instead.\n'
+                'Learn more: https://dart.dev/go/pub-global-migration'
+            : '';
     log.warning(
       "${log.yellow('Warning:')} $prelude\n"
       '`$topLevelProgram pub global activate` does not run hooks, so '
-      'executables relying on them may fail at runtime.\n'
-      'Use `dart install` instead.\n'
-      'Learn more: https://dart.dev/go/pub-global-migration',
+      'executables relying on them may fail at runtime.$migrationHint',
     );
   }
 
@@ -219,6 +223,19 @@ class GlobalPackages {
     String path,
     List<String>? executables, {
     required bool overwriteBinStubs,
+  }) => _activatePath(
+    path,
+    executables,
+    overwriteBinStubs: overwriteBinStubs,
+    // `GlobalActivateCommand` already prints the migration hint.
+    includeMigrationHint: false,
+  );
+
+  Future<void> _activatePath(
+    String path,
+    List<String>? executables, {
+    required bool overwriteBinStubs,
+    required bool includeMigrationHint,
   }) async {
     final entrypoint = Entrypoint(path, cache);
 
@@ -232,6 +249,7 @@ class GlobalPackages {
         followDevDependenciesFromPackage: false,
       ),
       name,
+      includeMigrationHint: includeMigrationHint,
     );
     _describeActive(name, cache);
 
@@ -268,11 +286,16 @@ class GlobalPackages {
   /// Installs the package [dep] and its dependencies into the system cache.
   ///
   /// If [silent] less logging will be printed.
+  ///
+  /// If [includeMigrationHint] is `true`, any hooks warning includes the
+  /// `dart install` migration hint (omitted during `pub global activate`, which
+  /// already prints it in its deprecation warning).
   Future<void> _installInCache(
     PackageRange dep,
     List<String>? executables, {
     required bool overwriteBinStubs,
     bool silent = false,
+    bool includeMigrationHint = false,
   }) async {
     final name = dep.name;
     final originalLockFile = _describeActive(name, cache);
@@ -309,16 +332,20 @@ class GlobalPackages {
 
     // Because we know that the dummy package never is a workspace we can
     // iterate all packages.
-    _warnIfUsesHooks([
-      for (final package in result.packages)
-        // TODO(sigurdm): refactor PackageGraph to make it possible to query
-        // without loading the entrypoint.
-        Package(
-          result.pubspecs[package.name]!,
-          cache.getDirectory(package),
-          [],
-        ),
-    ], name);
+    _warnIfUsesHooks(
+      [
+        for (final package in result.packages)
+          // TODO(sigurdm): refactor PackageGraph to make it possible to query
+          // without loading the entrypoint.
+          Package(
+            result.pubspecs[package.name]!,
+            cache.getDirectory(package),
+            [],
+          ),
+      ],
+      name,
+      includeMigrationHint: includeMigrationHint,
+    );
 
     final sameVersions =
         originalLockFile != null && originalLockFile.samePackageIds(lockFile);
@@ -740,12 +767,14 @@ Try reactivating the package.
               packageExecutables,
               overwriteBinStubs: true,
               silent: true,
+              includeMigrationHint: true,
             );
           } else {
-            await activatePath(
+            await _activatePath(
               entrypoint.workspaceRoot.dir,
               packageExecutables,
               overwriteBinStubs: true,
+              includeMigrationHint: true,
             );
           }
           successes.add(id.name);

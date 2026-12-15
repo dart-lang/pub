@@ -11,6 +11,11 @@ import 'package:test/test.dart';
 import '../../descriptor.dart';
 import '../../test_pub.dart';
 
+const _deprecationWarning = '''
+Warning: `dart pub global activate` is deprecated and will be removed in Dart 4.0.
+Use `dart install <package>` instead.
+Learn more: https://dart.dev/go/pub-global-migration''';
+
 void main() {
   test('activating a package from path warns if package uses hooks', () async {
     final server = await servePackages();
@@ -83,33 +88,31 @@ void main() {
     await runPub(
       args: ['global', 'activate', '-spath', p.join('pkgs', 'foo_hooks')],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: contains('''
+      error: '''
+$_deprecationWarning
 Warning: The dependency of foo_hooks, uses_hooks uses hooks.
-`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
-Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration'''),
+`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.''',
     );
 
     await runPub(
       args: ['global', 'activate', '-spath', p.join('pkgs', 'foo_link_hook')],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: contains('''
+      error: '''
+$_deprecationWarning
 Warning: The dependency of foo_link_hook, uses_link_hook uses hooks.
-`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
-Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration'''),
+`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.''',
     );
 
     await runPub(
       args: ['global', 'activate', '-spath', p.join('pkgs', 'foo_dev_hooks')],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: isNot(contains('hook')),
+      error: _deprecationWarning,
     );
 
     await runPub(
       args: ['global', 'activate', '-spath', p.join('pkgs', 'foo_no_hooks')],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: isNot(contains('hook')),
+      error: _deprecationWarning,
     );
   });
 
@@ -147,47 +150,91 @@ Learn more: https://dart.dev/go/pub-global-migration'''),
     await runPub(
       args: ['global', 'activate', 'uses_hooks'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: contains('''
+      error: '''
+$_deprecationWarning
 Warning: Package uses_hooks uses hooks.
-`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
-Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration'''),
+`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.''',
     );
 
     await runPub(
       args: ['global', 'activate', 'uses_link_hook'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: contains('''
+      error: '''
+$_deprecationWarning
 Warning: Package uses_link_hook uses hooks.
-`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
-Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration'''),
+`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.''',
     );
 
     await runPub(
       args: ['global', 'activate', 'foo_hooks'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: contains('''
+      error: '''
+$_deprecationWarning
 Warning: The dependency of foo_hooks, uses_hooks uses hooks.
-`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
-Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration'''),
+`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.''',
     );
 
     await runPub(
       args: ['global', 'activate', 'foo_multiple_hooks'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: contains('''
+      error: '''
+$_deprecationWarning
 Warning: Packages using hooks: uses_hooks, uses_link_hook.
-`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
-Use `dart install` instead.
-Learn more: https://dart.dev/go/pub-global-migration'''),
+`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.''',
     );
 
     await runPub(
       args: ['global', 'activate', 'foo_hooks_in_dev_deps'],
       environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
-      error: isNot(contains('hook')),
+      error: _deprecationWarning,
+    );
+  });
+
+  test('cache repair includes the migration hint when reactivating packages'
+      ' that use hooks', () async {
+    final server = await servePackages();
+    server.serve(
+      'uses_hooks',
+      '1.0.0',
+      contents: [
+        dir('hook', [file('build.dart')]),
+      ],
+    );
+
+    await dir(appPath, [
+      libPubspec(
+        'path_hooks',
+        '1.0.0',
+        deps: {'uses_hooks': '^1.0.0'},
+        sdk: '^3.5.0',
+      ),
+    ]).create();
+
+    await runPub(
+      args: ['global', 'activate', 'uses_hooks'],
+      environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
+    );
+    await runPub(
+      args: ['global', 'activate', '-spath', '.'],
+      environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
+    );
+
+    await runPub(
+      args: ['cache', 'repair', '--all'],
+      environment: {'_PUB_TEST_SDK_VERSION': '3.5.0'},
+      error: allOf(
+        contains('''
+Warning: Package uses_hooks uses hooks.
+`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
+Use `dart install` instead.
+Learn more: https://dart.dev/go/pub-global-migration'''),
+        contains('''
+Warning: The dependency of path_hooks, uses_hooks uses hooks.
+`dart pub global activate` does not run hooks, so executables relying on them may fail at runtime.
+Use `dart install` instead.
+Learn more: https://dart.dev/go/pub-global-migration'''),
+        isNot(contains('is deprecated')),
+      ),
     );
   });
 }
