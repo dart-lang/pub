@@ -48,6 +48,17 @@ void testEnsurePubspecResolved() {
         ).deleteSync();
 
         await _implicitPubGet(
+          '`.dart_tool/pub/workspace_ref.json` points to non-existing '
+          '`.dart_tool/package_config.json`',
+        );
+      });
+
+      test("there's no .dart_tool directory", () async {
+        Directory(
+          p.join(d.sandbox, 'myapp/.dart_tool'),
+        ).deleteSync(recursive: true);
+
+        await _implicitPubGet(
           '`./pubspec.yaml` exists without corresponding `./pubspec.yaml` or `.dart_tool/pub/workspace_ref.json`.',
         );
       });
