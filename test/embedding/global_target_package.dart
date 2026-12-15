@@ -17,44 +17,56 @@ import 'embedding_test.dart';
 
 void testGlobalTargetPackage() {
   group('onGlobalTargetPackageResolved', () {
-    Future<List<Map<String, Object?>>> runGlobalEmbedding(
+    Map<String, String?> publicPubDevEnv(String defaultHostedUrl) => {
+      '_PUB_TEST_DEFAULT_HOSTED_URL': defaultHostedUrl,
+      'PUB_HOSTED_URL': null,
+    };
+
+    Future<List<Map<String, Object?>>> runGlobal(
       List<String> args, {
+      String? defaultHostedUrl,
       Map<String, String?>? environment,
       dynamic exitCode = 0,
     }) async {
       final recordFile = File(
         p.join(d.sandbox, 'global_target_packages.jsonl'),
       );
-      if (recordFile.existsSync()) {
-        recordFile.deleteSync();
-      }
-      final buffer = StringBuffer();
+      if (recordFile.existsSync()) recordFile.deleteSync();
       await runEmbeddingToBuffer(
-        args,
-        buffer,
+        ['pub', 'global', ...args],
+        StringBuffer(),
         environment: {
           '_PUB_TEST_GLOBAL_TARGET_PACKAGE_FILE': recordFile.path,
+          if (defaultHostedUrl != null) ...publicPubDevEnv(defaultHostedUrl),
           ...?environment,
         },
         exitCode: exitCode,
       );
-      if (!recordFile.existsSync()) {
-        return const [];
-      }
-      final lines =
-          recordFile
-              .readAsLinesSync()
-              .where((line) => line.trim().isNotEmpty)
-              .toList();
+      if (!recordFile.existsSync()) return const [];
       return [
-        for (final line in lines) (jsonDecode(line) as Map<String, Object?>),
+        for (final line in recordFile.readAsLinesSync())
+          if (line.trim().isNotEmpty) jsonDecode(line) as Map<String, Object?>,
       ];
     }
 
-    Map<String, String?> publicPubDevEnv(PackageServer server) => {
-      '_PUB_TEST_DEFAULT_HOSTED_URL': server.url,
-      'PUB_HOSTED_URL': null,
-    };
+    Future<void> expectGlobal(
+      List<String> args,
+      Object expected, {
+      String? defaultHostedUrl,
+      Map<String, String?>? environment,
+      dynamic exitCode = 0,
+    }) async {
+      expect(
+        await runGlobal(
+          args,
+          defaultHostedUrl: defaultHostedUrl,
+          environment: environment,
+          exitCode: exitCode,
+        ),
+        expected,
+        reason: 'pub global ${args.join(' ')}',
+      );
+    }
 
     test('reports public pub.dev global activate with omitted, any, and '
         'explicit canonical constraints, including re-activation', () async {
@@ -64,92 +76,42 @@ void testGlobalTargetPackage() {
         ..serve('foo', '1.2.3')
         ..serve('foo', '2.0.0');
 
-      // Omitted constraint (VersionConstraint.any) omits constraint field.
-      expect(
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          'foo',
-        ], environment: publicPubDevEnv(server)),
-        [
-          {'package': 'foo', 'version': '2.0.0'},
-        ],
-      );
-
-      // Explicit `any` also omits constraint field.
-      expect(
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          'foo',
-          'any',
-        ], environment: publicPubDevEnv(server)),
-        [
-          {'package': 'foo', 'version': '2.0.0'},
-        ],
-      );
-
-      // Explicit caret constraint.
-      expect(
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          'foo',
-          '^1.0.0',
-        ], environment: publicPubDevEnv(server)),
-        [
+      final cases = <(List<String>, Map<String, Object?>)>[
+        // Omitted constraint and explicit `any` both omit constraint field.
+        (['foo'], {'package': 'foo', 'version': '2.0.0'}),
+        (['foo', 'any'], {'package': 'foo', 'version': '2.0.0'}),
+        // Explicit caret constraint, and re-activation at same version.
+        (
+          ['foo', '^1.0.0'],
           {'package': 'foo', 'version': '1.2.3', 'constraint': '^1.0.0'},
-        ],
-      );
-
-      // Re-activation at same version still reports.
-      expect(
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          'foo',
-          '^1.0.0',
-        ], environment: publicPubDevEnv(server)),
-        [
+        ),
+        (
+          ['foo', '^1.0.0'],
           {'package': 'foo', 'version': '1.2.3', 'constraint': '^1.0.0'},
-        ],
-      );
-
-      // Extra whitespace is canonicalized via VersionConstraint.toString().
-      expect(
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          'foo',
-          '  >=1.0.0   <2.0.0  ',
-        ], environment: publicPubDevEnv(server)),
-        [
+        ),
+        // Extra whitespace is canonicalized via VersionConstraint.toString().
+        (
+          ['foo', '  >=1.0.0   <2.0.0  '],
           {
             'package': 'foo',
             'version': '1.2.3',
             'constraint': '>=1.0.0 <2.0.0',
           },
-        ],
-      );
-
-      // Exact version constraint.
-      expect(
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          'foo',
-          '1.0.0',
-        ], environment: publicPubDevEnv(server)),
-        [
+        ),
+        // Exact version constraint.
+        (
+          ['foo', '1.0.0'],
           {'package': 'foo', 'version': '1.0.0', 'constraint': '1.0.0'},
-        ],
-      );
+        ),
+      ];
+
+      for (final (args, expected) in cases) {
+        await expectGlobal(
+          ['activate', ...args],
+          [expected],
+          defaultHostedUrl: server.url,
+        );
+      }
     });
 
     test('reports explicit --hosted-url for trailing-slash pub.dev and '
@@ -157,31 +119,18 @@ void testGlobalTargetPackage() {
       final server = await servePackages();
       server.serve('foo', '1.0.0');
 
-      expect(
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          'foo',
-          '--hosted-url=https://pub.dev/',
-        ], environment: publicPubDevEnv(server)),
-        [
-          {'package': 'foo', 'version': '1.0.0'},
-        ],
-      );
-
-      expect(
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          'foo',
-          '--hosted-url=https://pub.dartlang.org',
-        ], environment: publicPubDevEnv(server)),
-        [
-          {'package': 'foo', 'version': '1.0.0'},
-        ],
-      );
+      for (final hostedUrl in [
+        'https://pub.dev/',
+        'https://pub.dartlang.org',
+      ]) {
+        await expectGlobal(
+          ['activate', 'foo', '--hosted-url=$hostedUrl'],
+          [
+            {'package': 'foo', 'version': '1.0.0'},
+          ],
+          defaultHostedUrl: server.url,
+        );
+      }
     });
 
     test(
@@ -207,71 +156,47 @@ void testGlobalTargetPackage() {
         final privateServer = await startPackageServer();
         privateServer.serve('private_pkg', '2.0.0');
 
-        // Custom --hosted-url is omitted.
-        expect(
-          await runGlobalEmbedding([
-            'pub',
-            'global',
-            'activate',
-            'private_pkg',
-            '--hosted-url',
-            privateServer.url,
-          ], environment: publicPubDevEnv(pubDevServer)),
-          isEmpty,
-        );
-
-        // Non-root subpath on the pub.dev origin is omitted.
-        expect(
-          await runGlobalEmbedding([
-            'pub',
-            'global',
-            'activate',
-            'public_pkg',
-            '--hosted-url',
-            '${pubDevServer.url}/subpath',
-          ], environment: publicPubDevEnv(pubDevServer)),
-          isEmpty,
-        );
-
-        // PUB_HOSTED_URL pointing to a private server is omitted.
-        expect(
-          await runGlobalEmbedding(
-            ['pub', 'global', 'activate', 'private_pkg'],
-            environment: {
-              '_PUB_TEST_DEFAULT_HOSTED_URL': pubDevServer.url,
-              'PUB_HOSTED_URL': privateServer.url,
-            },
+        final privateOverrideEnv = {'PUB_HOSTED_URL': privateServer.url};
+        final cases = <(List<String>, String?, Map<String, String?>?, Object)>[
+          // Custom --hosted-url is omitted.
+          (
+            ['private_pkg', '--hosted-url', privateServer.url],
+            pubDevServer.url,
+            null,
+            isEmpty,
           ),
-          isEmpty,
-        );
-
-        // Default test environment (PUB_HOSTED_URL set without
-        // _PUB_TEST_DEFAULT_HOSTED_URL) is treated as non-pub.dev and omitted.
-        expect(
-          await runGlobalEmbedding(['pub', 'global', 'activate', 'public_pkg']),
-          isEmpty,
-        );
-
-        // Explicit --hosted-url=https://pub.dev overrides PUB_HOSTED_URL and
-        // resolves from pub.dev, so it IS reported.
-        expect(
-          await runGlobalEmbedding(
+          // Non-root subpath on the pub.dev origin is omitted.
+          (
+            ['public_pkg', '--hosted-url', '${pubDevServer.url}/subpath'],
+            pubDevServer.url,
+            null,
+            isEmpty,
+          ),
+          // PUB_HOSTED_URL pointing to a private server is omitted.
+          (['private_pkg'], pubDevServer.url, privateOverrideEnv, isEmpty),
+          // Default test environment (PUB_HOSTED_URL set without
+          // _PUB_TEST_DEFAULT_HOSTED_URL) is treated as non-pub.dev.
+          (['public_pkg'], null, null, isEmpty),
+          // Explicit --hosted-url=https://pub.dev overrides PUB_HOSTED_URL
+          // and resolves from pub.dev, so it IS reported.
+          (
+            ['public_pkg', '--hosted-url=https://pub.dev'],
+            pubDevServer.url,
+            privateOverrideEnv,
             [
-              'pub',
-              'global',
-              'activate',
-              'public_pkg',
-              '--hosted-url=https://pub.dev',
+              {'package': 'public_pkg', 'version': '1.0.0'},
             ],
-            environment: {
-              '_PUB_TEST_DEFAULT_HOSTED_URL': pubDevServer.url,
-              'PUB_HOSTED_URL': privateServer.url,
-            },
           ),
-          [
-            {'package': 'public_pkg', 'version': '1.0.0'},
-          ],
-        );
+        ];
+
+        for (final (args, defaultUrl, env, expected) in cases) {
+          await expectGlobal(
+            ['activate', ...args],
+            expected,
+            defaultHostedUrl: defaultUrl,
+            environment: env,
+          );
+        }
       },
     );
 
@@ -290,77 +215,35 @@ void testGlobalTargetPackage() {
         d.dir('bin', [d.file('path_pkg.dart', "main() => print('path');")]),
       ]).create();
 
-      // Git source.
-      expect(
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          '--source',
-          'git',
-          d.path('git_pkg.git'),
-        ], environment: publicPubDevEnv(server)),
-        isEmpty,
-      );
+      final cases = <(List<String>, int)>[
+        // Git and path sources.
+        (['--source', 'git', d.path('git_pkg.git')], 0),
+        (['--source', 'path', d.path('path_pkg')], 0),
+        // 404 / nonexistent package, unsatisfiable, and invalid constraints.
+        (['nonexistent_pkg'], exit_codes.UNAVAILABLE),
+        (['foo', '^9.0.0'], exit_codes.DATA),
+        (['foo', 'not-a-version'], exit_codes.USAGE),
+      ];
 
-      // Path source.
-      expect(
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          '--source',
-          'path',
-          d.path('path_pkg'),
-        ], environment: publicPubDevEnv(server)),
-        isEmpty,
-      );
-
-      // 404 / nonexistent package.
-      expect(
-        await runGlobalEmbedding(
-          ['pub', 'global', 'activate', 'nonexistent_pkg'],
-          environment: publicPubDevEnv(server),
-          exitCode: exit_codes.UNAVAILABLE,
-        ),
-        isEmpty,
-      );
-
-      // Unsatisfiable version constraint.
-      expect(
-        await runGlobalEmbedding(
-          ['pub', 'global', 'activate', 'foo', '^9.0.0'],
-          environment: publicPubDevEnv(server),
-          exitCode: exit_codes.DATA,
-        ),
-        isEmpty,
-      );
-
-      // Invalid version constraint.
-      expect(
-        await runGlobalEmbedding(
-          ['pub', 'global', 'activate', 'foo', 'not-a-version'],
-          environment: publicPubDevEnv(server),
-          exitCode: exit_codes.USAGE,
-        ),
-        isEmpty,
-      );
+      for (final (args, exitCode) in cases) {
+        await expectGlobal(
+          ['activate', ...args],
+          isEmpty,
+          defaultHostedUrl: server.url,
+          exitCode: exitCode,
+        );
+      }
 
       // Unreachable / offline server.
       final closedServer = await startPackageServer();
       final closedUrl = closedServer.url;
       await closedServer.close();
-      expect(
-        await runGlobalEmbedding(
-          ['pub', 'global', 'activate', 'foo'],
-          environment: {
-            '_PUB_TEST_DEFAULT_HOSTED_URL': closedUrl,
-            'PUB_HOSTED_URL': null,
-            'PUB_MAX_HTTP_RETRIES': '0',
-          },
-          exitCode: exit_codes.UNAVAILABLE,
-        ),
+      await expectGlobal(
+        ['activate', 'foo'],
         isEmpty,
+        defaultHostedUrl: closedUrl,
+        environment: {'PUB_MAX_HTTP_RETRIES': '0'},
+        exitCode: exit_codes.UNAVAILABLE,
       );
     });
 
@@ -407,160 +290,55 @@ main() => exit(42);
         ]).create();
 
         // Activate public, private, git, and path packages.
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          'public_cli',
-          '^1.0.0',
-        ], environment: publicPubDevEnv(pubDevServer));
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          'private_cli',
-          '--hosted-url',
-          privateServer.url,
-        ], environment: publicPubDevEnv(pubDevServer));
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          '--source',
-          'git',
-          d.path('git_cli.git'),
-        ], environment: publicPubDevEnv(pubDevServer));
-        await runGlobalEmbedding([
-          'pub',
-          'global',
-          'activate',
-          '--source',
-          'path',
-          d.path('path_cli'),
-        ], environment: publicPubDevEnv(pubDevServer));
+        for (final args in [
+          ['public_cli', '^1.0.0'],
+          ['private_cli', '--hosted-url', privateServer.url],
+          ['--source', 'git', d.path('git_cli.git')],
+          ['--source', 'path', d.path('path_cli')],
+        ]) {
+          await runGlobal([
+            'activate',
+            ...args,
+          ], defaultHostedUrl: pubDevServer.url);
+        }
 
-        // Public package run (exit 0) reports with constraint omitted.
-        expect(
-          await runGlobalEmbedding([
-            'pub',
-            'global',
-            'run',
-            'public_cli',
-          ], environment: publicPubDevEnv(pubDevServer)),
-          [
-            {'package': 'public_cli', 'version': '1.2.3'},
-          ],
-        );
+        const publicCli = [
+          {'package': 'public_cli', 'version': '1.2.3'},
+        ];
+        final runCases = <(List<String>, Object, Map<String, String?>?, int)>[
+          // Public run (exit 0), explicit pkg:exe (non-zero exit), and
+          // PUB_HOSTED_URL override (lockfile proves pub.dev origin).
+          (['public_cli'], publicCli, null, 0),
+          (['public_cli:fail'], publicCli, null, 42),
+          (['public_cli'], publicCli, {'PUB_HOSTED_URL': privateServer.url}, 0),
+          // Private hosted (lockfile retains privateServer.url), git,
+          // path, and unactivated packages are omitted.
+          (['private_cli'], isEmpty, null, 0),
+          (['git_cli'], isEmpty, null, 0),
+          (['path_cli'], isEmpty, null, 0),
+          (['not_activated'], isEmpty, null, exit_codes.DATA),
+        ];
 
-        // Public package run with explicit pkg:exe and non-zero exit code.
-        expect(
-          await runGlobalEmbedding(
-            ['pub', 'global', 'run', 'public_cli:fail'],
-            environment: publicPubDevEnv(pubDevServer),
-            exitCode: 42,
-          ),
-          [
-            {'package': 'public_cli', 'version': '1.2.3'},
-          ],
-        );
+        for (final (args, expected, env, exitCode) in runCases) {
+          await expectGlobal(
+            ['run', ...args],
+            expected,
+            defaultHostedUrl: pubDevServer.url,
+            environment: env,
+            exitCode: exitCode,
+          );
+        }
 
-        // Public package run still reports even when PUB_HOSTED_URL is set to
-        // a private server (lockfile proves canonical pub.dev origin).
-        expect(
-          await runGlobalEmbedding(
-            ['pub', 'global', 'run', 'public_cli'],
-            environment: {
-              '_PUB_TEST_DEFAULT_HOSTED_URL': pubDevServer.url,
-              'PUB_HOSTED_URL': privateServer.url,
-            },
-          ),
-          [
-            {'package': 'public_cli', 'version': '1.2.3'},
-          ],
-        );
-
-        // Private hosted package run is omitted even when PUB_HOSTED_URL is
-        // unset at run time (lockfile retains privateServer.url).
-        expect(
-          await runGlobalEmbedding([
-            'pub',
-            'global',
-            'run',
-            'private_cli',
-          ], environment: publicPubDevEnv(pubDevServer)),
-          isEmpty,
-        );
-
-        // Git package run is omitted.
-        expect(
-          await runGlobalEmbedding([
-            'pub',
-            'global',
-            'run',
-            'git_cli',
-          ], environment: publicPubDevEnv(pubDevServer)),
-          isEmpty,
-        );
-
-        // Path package run is omitted.
-        expect(
-          await runGlobalEmbedding([
-            'pub',
-            'global',
-            'run',
-            'path_cli',
-          ], environment: publicPubDevEnv(pubDevServer)),
-          isEmpty,
-        );
-
-        // Unactivated package run is omitted.
-        expect(
-          await runGlobalEmbedding(
-            ['pub', 'global', 'run', 'not_activated'],
-            environment: publicPubDevEnv(pubDevServer),
-            exitCode: exit_codes.DATA,
-          ),
-          isEmpty,
-        );
-
-        // Public package run still reports offline (server closed; verified
-        // from local lockfile).
+        // Offline run still reports from lockfile; list and deactivate omit.
         final pubDevUrl = pubDevServer.url;
         await pubDevServer.close();
-        expect(
-          await runGlobalEmbedding(
-            ['pub', 'global', 'run', 'public_cli'],
-            environment: {
-              '_PUB_TEST_DEFAULT_HOSTED_URL': pubDevUrl,
-              'PUB_HOSTED_URL': null,
-            },
-          ),
-          [
-            {'package': 'public_cli', 'version': '1.2.3'},
-          ],
-        );
-
-        // `pub global list` and `pub global deactivate` do not fire callback.
-        expect(
-          await runGlobalEmbedding(
-            ['pub', 'global', 'list'],
-            environment: {
-              '_PUB_TEST_DEFAULT_HOSTED_URL': pubDevUrl,
-              'PUB_HOSTED_URL': null,
-            },
-          ),
-          isEmpty,
-        );
-        expect(
-          await runGlobalEmbedding(
-            ['pub', 'global', 'deactivate', 'public_cli'],
-            environment: {
-              '_PUB_TEST_DEFAULT_HOSTED_URL': pubDevUrl,
-              'PUB_HOSTED_URL': null,
-            },
-          ),
-          isEmpty,
-        );
+        for (final (args, expected) in <(List<String>, Object)>[
+          (['run', 'public_cli'], publicCli),
+          (['list'], isEmpty),
+          (['deactivate', 'public_cli'], isEmpty),
+        ]) {
+          await expectGlobal(args, expected, defaultHostedUrl: pubDevUrl);
+        }
       },
     );
   });
