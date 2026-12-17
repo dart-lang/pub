@@ -553,7 +553,14 @@ class HostedSource extends CachedSource {
       }
       return result;
     } on Exception catch (error, stackTrace) {
-      _throwFriendlyError(error, stackTrace, packageName, hostedUrl);
+      await _throwFriendlyError(
+        error,
+        stackTrace,
+        packageName,
+        hostedUrl,
+        requestUrl: url,
+        action: 'find package $packageName at $hostedUrl',
+      );
     }
   }
 
@@ -1701,7 +1708,16 @@ See $contentHashesDocumentationUrl.
           });
         });
       } on Exception catch (error, stackTrace) {
-        _throwFriendlyError(error, stackTrace, id.name, description.url);
+        await _throwFriendlyError(
+          error,
+          stackTrace,
+          id.name,
+          description.url,
+          requestUrl: archiveUrl,
+          action:
+              'download package $packageName $version from '
+              '${description.url}',
+        );
       }
 
       try {
@@ -1797,19 +1813,22 @@ See $contentHashesDocumentationUrl.
     return id;
   }
 
-  /// When an error occurs trying to read something about [package] from
+  /// When an error occurs trying to perform [action] for [package] at
   /// [hostedUrl], this tries to translate into a more user friendly error
   /// message.
   ///
   /// Always throws an error, either the original one or a better one.
-  static Never _throwFriendlyError(
+  static Future<Never> _throwFriendlyError(
     Exception error,
     StackTrace stackTrace,
     String package,
-    String hostedUrl,
-  ) {
+    String hostedUrl, {
+    required Uri requestUrl,
+    required String action,
+  }) async {
     if (error is PubHttpResponseException) {
-      if (error.response.statusCode == 404) {
+      final statusCode = error.response.statusCode;
+      if (statusCode == 404) {
         throw PackageNotFoundException(
           'could not find package $package at $hostedUrl',
           innerError: error,
@@ -1817,24 +1836,25 @@ See $contentHashesDocumentationUrl.
         );
       }
 
-      fail(
-        '${error.response.statusCode} ${error.response.reasonPhrase} trying '
-        'to find package $package at $hostedUrl.',
-        error,
-        stackTrace,
-      );
+      var message =
+          '$statusCode ${error.response.reasonPhrase} trying to $action.';
+      if (statusCode >= 400 &&
+          statusCode <= 499 &&
+          _isSameOriginResponse(
+            error,
+            requestUrl: requestUrl,
+            hostedUrl: Uri.parse(hostedUrl),
+          )) {
+        final serverMessage = await tryReadJsonErrorMessage(error.response);
+        if (serverMessage != null) {
+          message += '\nMessage from server: $serverMessage';
+        }
+      }
+      fail(message, error, stackTrace);
     } else if (error is io.SocketException) {
-      fail(
-        'Got socket error trying to find package $package at $hostedUrl.',
-        error,
-        stackTrace,
-      );
+      fail('Got socket error trying to $action.', error, stackTrace);
     } else if (error is io.TlsException) {
-      fail(
-        'Got TLS error trying to find package $package at $hostedUrl.',
-        error,
-        stackTrace,
-      );
+      fail('Got TLS error trying to $action.', error, stackTrace);
     } else if (error is AuthenticationException) {
       String? hint;
       var message = 'authentication failed';
@@ -1861,8 +1881,7 @@ See $contentHashesDocumentationUrl.
       throw PackageNotFoundException(message, hint: hint);
     } else if (error is FormatException) {
       throw PackageNotFoundException(
-        'Got badly formatted response trying to find '
-        'package $package at $hostedUrl',
+        'Got badly formatted response trying to $action',
         innerError: error,
         innerTrace: stackTrace,
         hint: 'Check that "$hostedUrl" is a valid package repository.',
@@ -1872,6 +1891,33 @@ See $contentHashesDocumentationUrl.
       throw error;
     }
   }
+
+  /// Whether [error] came from the same HTTP(S) origin as [hostedUrl], both
+  /// for the initial [requestUrl] and any reported post-redirect URL.
+  static bool _isSameOriginResponse(
+    PubHttpResponseException error, {
+    required Uri requestUrl,
+    required Uri hostedUrl,
+  }) {
+    if (!_isSameOrigin(requestUrl, hostedUrl)) return false;
+    final responseUrl = error.responseUrl;
+    if (responseUrl == null) return true;
+    // Do not resolve a relative `responseUrl` against `requestUrl`: `IOClient`
+    // reports only the last `RedirectInfo.location` unresolved, which could
+    // follow an earlier cross-origin redirect.
+    if (_isSameOrigin(responseUrl, hostedUrl)) return true;
+    // The HTTP client may rewrite `localhost` to its IPv4 loopback address on
+    // the sent request, so also accept a response matching the sent origin.
+    final sentUrl = error.response.request?.url;
+    return sentUrl != null && _isSameOrigin(responseUrl, sentUrl);
+  }
+
+  static bool _isSameOrigin(Uri a, Uri b) =>
+      (a.scheme == 'http' || a.scheme == 'https') &&
+      a.scheme == b.scheme &&
+      a.host.isNotEmpty &&
+      a.host == b.host &&
+      a.port == b.port;
 
   @override
   Future<List<String>> entriesToGc(
