@@ -10,6 +10,7 @@ import 'package:args/command_runner.dart';
 import 'package:collection/collection.dart' show IterableExtension;
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
+import 'package:pub_semver/pub_semver.dart';
 
 import 'authentication/token_store.dart';
 import 'entrypoint.dart';
@@ -20,11 +21,13 @@ import 'global_packages.dart';
 import 'http.dart';
 import 'io.dart';
 import 'log.dart' as log;
+import 'package_name.dart';
 import 'path.dart';
 import 'platform_info.dart';
 import 'pub_embeddable_command.dart';
 import 'sdk.dart';
 import 'solver.dart';
+import 'source/hosted.dart';
 import 'system_cache.dart';
 import 'utils.dart';
 
@@ -183,6 +186,27 @@ abstract class PubCommand extends Command<int> {
   void overrideExitCode(int exitCode) {
     assert(_exitCodeOverride == null, 'overrideExitCode was called twice!');
     _exitCodeOverride = exitCode;
+  }
+
+  /// Reports a verified public `https://pub.dev` global target package to the
+  /// embedding command runner, if any.
+  ///
+  /// Does nothing unless [id] is hosted on the canonical public
+  /// `https://pub.dev` registry.
+  @protected
+  void reportGlobalTargetPackage(
+    PackageId id, {
+    VersionConstraint? constraint,
+  }) {
+    final callback = _pubEmbeddableCommand?.onGlobalTargetPackageResolved;
+    if (callback == null) return;
+    if (!HostedSource.isCanonicalPubDevPackage(id)) return;
+    callback(
+      package: id.name,
+      version: id.version.toString(),
+      constraint:
+          constraint == null || constraint.isAny ? null : constraint.toString(),
+    );
   }
 
   @override

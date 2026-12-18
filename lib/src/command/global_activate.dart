@@ -176,11 +176,13 @@ class GlobalActivateCommand extends PubCommand {
 
           usageException('Not a valid package name: "$package"$suggestion');
         }
-        return globals.activateHosted(
+        final id = await globals.activateHosted(
           ref.withConstraint(constraint),
           executables,
           overwriteBinStubs: overwrite,
         );
+        reportGlobalTargetPackage(id, constraint: constraint);
+        return;
 
       case 'path':
         final path = readArg('No package to activate given.');

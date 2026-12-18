@@ -5,6 +5,7 @@
 /// A trivial embedding of the pub command. Used from tests.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/args.dart';
@@ -106,8 +107,30 @@ class Runner extends CommandRunner<int> {
   late ArgResults _results;
 
   Runner() : super('pub_command_runner', 'Tests the embeddable pub command.') {
+    final globalTargetPackageFile =
+        Platform.environment['_PUB_TEST_GLOBAL_TARGET_PACKAGE_FILE'];
     addCommand(
-      pubCommand(isVerbose: () => _results.flag('verbose'))
+      pubCommand(
+          isVerbose: () => _results.flag('verbose'),
+          onGlobalTargetPackageResolved:
+              globalTargetPackageFile == null
+                  ? null
+                  : ({
+                    required String package,
+                    required String version,
+                    String? constraint,
+                  }) {
+                    final payload = <String, Object?>{
+                      'package': package,
+                      'version': version,
+                      if (constraint != null) 'constraint': constraint,
+                    };
+                    File(globalTargetPackageFile).writeAsStringSync(
+                      '${jsonEncode(payload)}\n',
+                      mode: FileMode.append,
+                    );
+                  },
+        )
         ..addSubcommand(ThrowingCommand())
         ..addSubcommand(EnsurePubspecResolvedCommand())
         ..addSubcommand(GetExecutableForCommandCommand()),
