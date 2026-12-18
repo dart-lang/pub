@@ -390,7 +390,10 @@ the \$PUB_HOSTED_URL environment variable.''');
         'Running with `skip-validation`. No client-side validation is done.',
       );
     } else {
-      await entrypoint.acquireDependencies(SolveType.get);
+      await entrypoint.acquireDependencies(
+        SolveType.get,
+        reportPreDart3Workspace: false,
+      );
     }
 
     // For displaying the layout we only want to explicitly mention non-empty

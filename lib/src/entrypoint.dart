@@ -579,6 +579,10 @@ See $workspacesDocUrl for more information.''',
   /// If [enforceLockfile] is true no changes to the current lockfile are
   /// allowed. Instead the existing lockfile is loaded, verified against
   /// pubspec.yaml and all dependencies downloaded.
+  ///
+  /// If [reportPreDart3Workspace] is `false`, workspace packages are omitted
+  /// from the pre-3.0 Dart language version summary (used by `pub publish`,
+  /// where analysis reports the package's own constraint).
   Future<void> acquireDependencies(
     SolveType type, {
     Iterable<String> unlock = const [],
@@ -586,6 +590,7 @@ See $workspacesDocUrl for more information.''',
     bool dryRun = false,
     SolveReportMode reportMode = SolveReportMode.full,
     bool enforceLockfile = false,
+    bool reportPreDart3Workspace = true,
   }) async {
     workspaceRoot; // This will throw early if pubspec.yaml could not be found.
     if (_summaryOnlyEnvironment && reportMode == SolveReportMode.full) {
@@ -647,10 +652,16 @@ Try running `$topLevelProgram pub get` to create `$lockFilePath`.''');
       lockFile,
       newLockFile,
       result.availableVersions,
+      result.pubspecs,
       cache,
+      workspacePubspecs: [
+        for (final package in workspaceRoot.transitiveWorkspace)
+          package.pubspec,
+      ],
       dryRun: dryRun,
       enforceLockfile: enforceLockfile,
       reportMode: reportMode,
+      reportPreDart3Workspace: reportPreDart3Workspace,
     );
 
     await report.show(summary: true);
