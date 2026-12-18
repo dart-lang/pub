@@ -356,10 +356,16 @@ the archive's `pubspec.yaml`.
 #### When the client expects an attestation
 
 The client fetches and verifies an attestation, and fails the download if there
-is none, when either of the following holds:
+is none, when any of the following holds:
 
-* the version listing reports `slsa_level` for the version; or
-* the archive's `pubspec.yaml` declares `provenance: true`.
+* the version listing reports `slsa_level` for the version;
+* the archive's `pubspec.yaml` declares `provenance: true`; or
+* when upgrading to a newer version of a package whose previously locked version
+  declared `provenance: true` in its `pubspec.yaml` (verified against the
+  `sha256` recorded in `pubspec.lock`, reading from `PUB_CACHE` or fetching the
+  locked archive on a cold cache) or was attested in the local cache. Downgrades
+  to older unattested versions remain allowed, and a warning is logged if the
+  verified provenance repository changes across versions.
 
 If a package version is already cached without a per-version provenance marker
 (for example, populated by an older pub client), an online client still fetches
