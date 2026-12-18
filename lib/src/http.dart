@@ -9,9 +9,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:pool/pool.dart';
 
 import 'log.dart' as log;
@@ -220,6 +222,113 @@ void handleJsonError(http.BaseResponse response) {
   fail('Message from server: $formattedMessage');
 }
 
+/// Maximum number of bytes inspected when reading a JSON error response body.
+const _maxErrorResponseBytes = 16 * 1024;
+
+/// Maximum total time spent reading a streamed JSON error response body.
+const _errorResponseReadTimeout = Duration(seconds: 5);
+
+const _jsonErrorMimeTypes = {'application/json', 'application/vnd.pub.v2+json'};
+
+/// Extracts and sanitizes `error.message` from a JSON HTTP error [response].
+///
+/// Accepts `application/vnd.pub.v2+json` and `application/json` (ignoring media
+/// type parameters such as `charset`) and decodes the body as UTF-8. Returns
+/// `null` if the content type is missing or not JSON, the body exceeds 16 KiB,
+/// reading a streamed body fails or exceeds [timeout], the body is not valid
+/// JSON of the form `{"error": {"message": "<string>"}}`, or the sanitized
+/// message is empty.
+///
+/// If [response] is an [http.StreamedResponse], its stream must not have been
+/// listened to yet.
+Future<String?> tryReadJsonErrorMessage(
+  http.BaseResponse response, {
+  Duration timeout = _errorResponseReadTimeout,
+}) async {
+  final contentType = response.headers[HttpHeaders.contentTypeHeader];
+  if (contentType == null) return null;
+  final MediaType mediaType;
+  try {
+    mediaType = MediaType.parse(contentType);
+  } on FormatException {
+    return null;
+  }
+  if (!_jsonErrorMimeTypes.contains(mediaType.mimeType)) return null;
+
+  final List<int>? bytes;
+  if (response is http.Response) {
+    if (response.bodyBytes.length > _maxErrorResponseBytes) return null;
+    bytes = response.bodyBytes;
+  } else if (response is http.StreamedResponse) {
+    if (response.contentLength case final length?
+        when length > _maxErrorResponseBytes) {
+      return null;
+    }
+    bytes = await _readBoundedBytes(
+      response.stream,
+      _maxErrorResponseBytes,
+      timeout,
+    );
+  } else {
+    return null;
+  }
+  if (bytes == null) return null;
+
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(utf8.decode(bytes));
+  } on FormatException {
+    return null;
+  }
+  if (decoded case {'error': {'message': final String message}}) {
+    final sanitized = sanitizeForTerminal(message.trim()).trim();
+    if (sanitized.isNotEmpty) return sanitized;
+  }
+  return null;
+}
+
+/// Reads all bytes from [stream] up to [maxBytes] within a total [timeout].
+///
+/// Returns `null` and cancels the subscription if [stream] exceeds [maxBytes],
+/// emits an error, or does not finish before [timeout].
+Future<List<int>?> _readBoundedBytes(
+  Stream<List<int>> stream,
+  int maxBytes,
+  Duration timeout,
+) {
+  final builder = BytesBuilder();
+  final completer = Completer<List<int>?>();
+  late final StreamSubscription<List<int>> subscription;
+  Timer? timer;
+
+  void finish(List<int>? result, {bool cancel = false}) {
+    timer?.cancel();
+    if (!completer.isCompleted) {
+      completer.complete(result);
+    }
+    if (cancel) {
+      subscription.cancel().ignore();
+    }
+  }
+
+  subscription = stream.listen(
+    (chunk) {
+      if (builder.length + chunk.length > maxBytes) {
+        finish(null, cancel: true);
+        return;
+      }
+      builder.add(chunk);
+    },
+    onError: (Object _) => finish(null),
+    onDone: () => finish(builder.takeBytes()),
+    cancelOnError: true,
+  );
+  if (!completer.isCompleted) {
+    timer = Timer(timeout, () => finish(null, cancel: true));
+  }
+  return completer.future;
+}
+
 /// Handles an unsuccessful XML-formatted response from google cloud storage.
 ///
 /// Assumes messages are of the form in
@@ -292,10 +401,15 @@ class PubHttpException implements Exception {
 class PubHttpResponseException extends PubHttpException {
   final http.BaseResponse response;
 
+  /// The final URL of [response] after following redirects, if reported by the
+  /// underlying HTTP client.
+  final Uri? responseUrl;
+
   PubHttpResponseException(
     this.response, {
     String message = '',
     bool isIntermittent = false,
+    this.responseUrl,
   }) : super(message, isIntermittent: isIntermittent);
 
   @override
@@ -369,7 +483,11 @@ extension Throwing on http.BaseResponse {
   /// [PubHttpResponseException] is thrown with "isIntermittent" set to `true`.
   /// Otherwise, [PubHttpResponseException] is thrown with "isIntermittent" set
   /// to `false`.
-  void throwIfNotOk() {
+  ///
+  /// If [responseUrl] is provided, it is stored on the thrown
+  /// [PubHttpResponseException]; otherwise the URL from
+  /// [http.BaseResponseWithUrl] is used when available.
+  void throwIfNotOk({Uri? responseUrl}) {
     if (statusCode >= 200 && statusCode <= 299) {
       return;
     } else if (statusCode == HttpStatus.notModified ||
@@ -382,15 +500,26 @@ extension Throwing on http.BaseResponse {
         '${request?.url.host}.\n'
         'Upgrade pub to the latest version and try again.',
       );
-    } else if (statusCode >= 500 ||
+    }
+    final effectiveResponseUrl =
+        responseUrl ??
+        switch (this) {
+          http.BaseResponseWithUrl(:final url) => url,
+          _ => null,
+        };
+    if (statusCode >= 500 ||
         statusCode == HttpStatus.requestTimeout ||
         statusCode == HttpStatus.tooManyRequests) {
       // Throw if the response indicates a server error or an intermittent
       // client error, but mark it as intermittent so it can be retried.
-      throw PubHttpResponseException(this, isIntermittent: true);
+      throw PubHttpResponseException(
+        this,
+        isIntermittent: true,
+        responseUrl: effectiveResponseUrl,
+      );
     } else {
       // Throw for all other status codes.
-      throw PubHttpResponseException(this);
+      throw PubHttpResponseException(this, responseUrl: effectiveResponseUrl);
     }
   }
 }
@@ -412,7 +541,13 @@ extension RequestSending on http.Client {
     final streamedResponse = await send(request);
     final response = await http.Response.fromStream(streamedResponse);
     if (throwIfNotOk) {
-      response.throwIfNotOk();
+      // `Response.fromStream` drops `BaseResponseWithUrl`, so forward it here.
+      response.throwIfNotOk(
+        responseUrl: switch (streamedResponse) {
+          http.BaseResponseWithUrl(:final url) => url,
+          _ => null,
+        },
+      );
     }
     return response;
   }
