@@ -147,6 +147,29 @@ Future<void> _reportWithForbidden(
   manifestAndLockfile(context, ['.']);
 }
 
+/// Creates foo.git tagged v1.0.0 and an app depending on it through a
+/// tag_pattern.
+Future<void> _createTagPatternApp() async {
+  await servePackages();
+  final repo = d.git('foo.git', [d.libPubspec('foo', '1.0.0')]);
+  await repo.create();
+  await repo.tag('v1.0.0', tagType: d.TagType.annotated);
+  await d
+      .appDir(
+        dependencies: {
+          'foo': {
+            'git': {'url': '../foo.git', 'tag_pattern': 'v{{version}}'},
+            'version': '^1.0.0',
+          },
+        },
+        pubspec: {
+          'environment': {'sdk': '^3.9.0'},
+        },
+      )
+      .create();
+  await pubGet(environment: {'_PUB_TEST_SDK_VERSION': '3.9.0'});
+}
+
 Future<void> main() async {
   setUpAll(() async {
     final tempDir = Directory.systemTemp.createTempSync();
@@ -480,6 +503,73 @@ Future<void> main() async {
       reportAssertions: (report) {
         expect(findChangeVersion(report, 'multiBreaking', 'foo'), newRef);
       },
+    );
+  });
+
+  testWithGolden('Can update a git package with a tag_pattern', (
+    context,
+  ) async {
+    await _createTagPatternApp();
+    final secondVersion = d.git('foo.git', [d.libPubspec('foo', '1.1.0')]);
+    await secondVersion.commit();
+    await secondVersion.tag('v1.1.0', tagType: d.TagType.annotated);
+    final newRef = await secondVersion.revParse('HEAD');
+
+    await _listReportApply(
+      context,
+      [_PackageVersion('foo', newRef)],
+      reportAssertions: (report) {
+        expect(findChangeVersion(report, 'compatible', 'foo'), newRef);
+      },
+      environment: {'_PUB_TEST_SDK_VERSION': '3.9.0'},
+    );
+  });
+
+  testWithGolden(
+    'Can update a git package with a tag_pattern to a breaking version',
+    (context) async {
+      await _createTagPatternApp();
+      final secondVersion = d.git('foo.git', [d.libPubspec('foo', '2.0.0')]);
+      await secondVersion.commit();
+      await secondVersion.tag('v2.0.0', tagType: d.TagType.annotated);
+      final newRef = await secondVersion.revParse('HEAD');
+
+      await _listReportApply(
+        context,
+        [
+          _PackageVersion(
+            'foo',
+            newRef,
+            constraint: VersionConstraint.parse('^2.0.0'),
+          ),
+        ],
+        reportAssertions: (report) {
+          expect(findChangeVersion(report, 'singleBreaking', 'foo'), newRef);
+        },
+        environment: {'_PUB_TEST_SDK_VERSION': '3.9.0'},
+      );
+    },
+  );
+
+  testWithGolden('Can update a git package with a tag_pattern and stale tags', (
+    context,
+  ) async {
+    await _createTagPatternApp();
+    final secondVersion = d.git('foo.git', [d.libPubspec('foo', '1.1.0')]);
+    await secondVersion.commit();
+    // Does not match the pubspec version at this commit.
+    await secondVersion.tag('v1.0.1', tagType: d.TagType.annotated);
+    await secondVersion.tag('v1.1.0', tagType: d.TagType.annotated);
+    final newRef = await secondVersion.revParse('HEAD');
+    final thirdVersion = d.git('foo.git', [d.libPubspec('foo', '1.2.0')]);
+    await thirdVersion.commit();
+    await thirdVersion.tag('v1.2.0', tagType: d.TagType.annotated);
+
+    // Should lock 1.1.0, not fall back to 1.2.0.
+    await _listReportApply(
+      context,
+      [_PackageVersion('foo', newRef)],
+      environment: {'_PUB_TEST_SDK_VERSION': '3.9.0'},
     );
   });
 
