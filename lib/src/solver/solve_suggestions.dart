@@ -7,6 +7,7 @@ import '../command_runner.dart';
 import '../entrypoint.dart';
 import '../flutter_releases.dart';
 import '../io.dart';
+import '../log.dart' as log;
 import '../package.dart';
 import '../package_name.dart';
 import '../pubspec_utils.dart';
@@ -213,9 +214,10 @@ class _ResolutionContext {
 
     final addDescription = packageAddDescription(entrypoint, resolvingPackage);
 
+    final highlightedName = log.cyan(name);
     var priority = 1;
     var suggestion =
-        '* Try updating your constraint on $name: '
+        '* Try updating your constraint on $highlightedName: '
         '$topLevelProgram pub add $addDescription';
     if (originalConstraint is VersionRange) {
       final min = originalConstraint.min;
@@ -223,12 +225,12 @@ class _ResolutionContext {
         if (resolvingPackage.version < min) {
           priority = 3;
           suggestion =
-              '* Consider downgrading your constraint on $name: '
+              '* Consider downgrading your constraint on $highlightedName: '
               '$topLevelProgram pub add $addDescription';
         } else {
           priority = 2;
           suggestion =
-              '* Try upgrading your constraint on $name: '
+              '* Try upgrading your constraint on $highlightedName: '
               '$topLevelProgram pub add $addDescription';
         }
       }

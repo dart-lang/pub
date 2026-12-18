@@ -32,6 +32,7 @@ void main() {
   group('pre-release', prerelease);
   group('override', override);
   group('downgrade', downgrade);
+  group('colorized solve traces', colorizedSolveTraces);
   group('regressions', regressions);
 }
 
@@ -2069,9 +2070,10 @@ Future expectResolves({
   int? tries,
   Map<String, String>? environment,
   bool downgrade = false,
+  bool colors = false,
 }) async {
   await runPub(
-    args: [downgrade ? 'downgrade' : 'get'],
+    args: [if (colors) '--color', downgrade ? 'downgrade' : 'get'],
     environment: environment,
     output:
         output ??
@@ -2117,6 +2119,101 @@ Future expectResolves({
   }
 
   expect(ids, isEmpty, reason: 'Expected no additional packages.');
+}
+
+void colorizedSolveTraces() {
+  String cyan(String text) => '\u001b[36m$text\u001b[39m';
+  String bold(String text) => '\u001b[1m$text\u001b[0m';
+
+  test(
+    'highlights only package names in cyan and preserves bold conclusions',
+    () async {
+      await d.dir('a', [d.libPubspec('a', '1.0.0')]).create();
+      await d.dir('b', [
+        d.libPubspec('b', '1.0.0', deps: {'a': 'any'}),
+      ]).create();
+
+      (await servePackages()).serve('a', '1.0.0');
+
+      await d
+          .appDir(
+            dependencies: {
+              'a': {'path': '../a'},
+              'b': {'path': '../b'},
+            },
+          )
+          .create();
+      await expectResolves(
+        error: '''
+Because every version of ${cyan('b')} from path depends on ${cyan('a')} from hosted and ${cyan('myapp')} depends on ${cyan('a')} from path, ${bold('${cyan('b')} from path is forbidden')}.
+So, because ${cyan('myapp')} depends on ${cyan('b')} from path, ${bold('version solving failed')}.
+''',
+        colors: true,
+      );
+
+      // Without `--color` (non-TTY), no ANSI codes are emitted.
+      await expectResolves(
+        error: '''
+Because every version of b from path depends on a from hosted and myapp depends on a from path, b from path is forbidden.
+So, because myapp depends on b from path, version solving failed.
+''',
+      );
+    },
+  );
+
+  test('highlights package names in root incompatibility cause', () async {
+    final server = await servePackages();
+    server.serve('foo', '1.0.0', deps: {'myapp': '>0.0.0'});
+
+    await d.appDir(dependencies: {'foo': '1.0.0'}).create();
+    await expectResolves(
+      error: equalsIgnoringWhitespace('''
+      Because ${cyan('myapp')} depends on ${cyan('foo')} 1.0.0 which depends on ${cyan('myapp')} >0.0.0,
+        ${bold('${cyan('myapp')} >0.0.0 is required')}.
+      So, because ${cyan('myapp')} is 0.0.0, ${bold('version solving failed')}.
+    '''),
+      colors: true,
+    );
+  });
+
+  test('highlights package names in unknown source causes', () async {
+    await servePackages()
+      ..serve(
+        'foo',
+        '1.0.0',
+        deps: {
+          'bar': {'bad': 'any'},
+        },
+      )
+      ..serve(
+        'foo',
+        '1.0.1',
+        deps: {
+          'baz': {'bad': 'any'},
+        },
+      )
+      ..serve(
+        'foo',
+        '1.0.2',
+        deps: {
+          'bang': {'bad': 'any'},
+        },
+      );
+
+    await d.appDir(dependencies: {'foo': 'any'}).create();
+    await expectResolves(
+      error: equalsIgnoringWhitespace('''
+      Because ${cyan('foo')} <1.0.1 depends on ${cyan('bar')} from unknown source "bad", ${bold('${cyan('foo')} <1.0.1 is forbidden')}.
+      And because ${cyan('foo')} >=1.0.1 <1.0.2 depends on ${cyan('baz')} from bad, ${bold('${cyan('foo')} <1.0.2 requires ${cyan('baz')} from bad')}.
+      And because ${cyan('baz')} comes from unknown source "bad" and ${cyan('foo')} >=1.0.2 depends on
+        ${cyan('bang')} from bad, ${bold('every version of ${cyan('foo')} requires ${cyan('bang')} from bad')}.
+      So, because ${cyan('bang')} comes from unknown source "bad" and ${cyan('myapp')} depends on ${cyan('foo')} any,
+        ${bold('version solving failed')}.
+    '''),
+      tries: 3,
+      colors: true,
+    );
+  });
 }
 
 void regressions() {
