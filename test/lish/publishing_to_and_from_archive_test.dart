@@ -78,6 +78,7 @@ void main() {
         .validPackage(
           pubspecExtras: {
             'repository': 'https://github.com/dart-lang/test_pkg',
+            'provenance': true,
           },
         )
         .create();
@@ -157,6 +158,7 @@ void main() {
         .validPackage(
           pubspecExtras: {
             'repository': 'https://github.com/dart-lang/test_pkg',
+            'provenance': true,
           },
         )
         .create();
@@ -212,6 +214,7 @@ void main() {
         .validPackage(
           pubspecExtras: {
             'repository': 'https://github.com/dart-lang/test_pkg',
+            'provenance': true,
           },
         )
         .create();
@@ -272,6 +275,7 @@ void main() {
         .validPackage(
           pubspecExtras: {
             'repository': 'https://github.com/dart-lang/test_pkg',
+            'provenance': true,
           },
         )
         .create();
@@ -329,7 +333,7 @@ void main() {
   test(
     'Fails when publishing with attestation without repository in pubspec',
     () async {
-      await d.validPackage().create();
+      await d.validPackage(pubspecExtras: {'provenance': true}).create();
       await runPub(
         args: [
           'lish',
@@ -359,6 +363,95 @@ void main() {
     },
   );
 
+  test('Fails when publishing with attestation without provenance: true in '
+      'pubspec', () async {
+    await d
+        .validPackage(
+          pubspecExtras: {
+            'repository': 'https://github.com/dart-lang/test_pkg',
+          },
+        )
+        .create();
+    await runPub(
+      args: [
+        'lish',
+        '--skip-validation',
+        '--to-archive',
+        p.join('..', 'archive.tar.gz'),
+      ],
+    );
+
+    final bundlePath = p.join(d.sandbox, 'bundle.sigstore.json');
+    File(bundlePath).writeAsStringSync('{}');
+
+    await runPub(
+      args: [
+        'lish',
+        '--from-archive',
+        p.join(d.sandbox, 'archive.tar.gz'),
+        '--with-attestation',
+        bundlePath,
+      ],
+      error: contains(
+        'The "provenance: true" field must be set in pubspec.yaml',
+      ),
+      exitCode: DATA,
+      workingDirectory: d.sandbox,
+    );
+  });
+
+  test(
+    'Fails when publishing without attestation if pubspec has provenance: true',
+    () async {
+      final server = await servePackages();
+      await d
+          .validPackage(
+            pubspecExtras: {
+              'repository': 'https://github.com/dart-lang/test_pkg',
+              'provenance': true,
+            },
+          )
+          .create();
+      await d.credentialsFile(server, 'access-token').create();
+
+      // --to-archive still works without --with-attestation.
+      await runPub(
+        args: [
+          'lish',
+          '--skip-validation',
+          '--to-archive',
+          p.join('..', 'archive.tar.gz'),
+        ],
+      );
+
+      // Direct publish without --with-attestation fails.
+      await runPub(
+        args: ['lish', '--skip-validation', '--force'],
+        error: contains(
+          'declares "provenance: true" in pubspec.yaml, so it must be '
+          'published with `--from-archive` and `--with-attestation`',
+        ),
+        exitCode: DATA,
+      );
+
+      // --from-archive without --with-attestation also fails.
+      await runPub(
+        args: [
+          'lish',
+          '--from-archive',
+          p.join(d.sandbox, 'archive.tar.gz'),
+          '--force',
+        ],
+        error: contains(
+          'declares "provenance: true" in pubspec.yaml, so it must be '
+          'published with `--from-archive` and `--with-attestation`',
+        ),
+        exitCode: DATA,
+        workingDirectory: d.sandbox,
+      );
+    },
+  );
+
   test(
     'Allows publishing from archive with attestation and non-GitHub repository',
     () async {
@@ -367,6 +460,7 @@ void main() {
           .validPackage(
             pubspecExtras: {
               'repository': 'https://gitlab.com/dart-lang/test_pkg',
+              'provenance': true,
             },
           )
           .create();
@@ -443,6 +537,7 @@ void main() {
         .validPackage(
           pubspecExtras: {
             'repository': 'https://github.com/dart-lang/test_pkg',
+            'provenance': true,
           },
         )
         .create();
@@ -477,6 +572,7 @@ void main() {
         .validPackage(
           pubspecExtras: {
             'repository': 'https://github.com/dart-lang/test_pkg',
+            'provenance': true,
           },
         )
         .create();
@@ -511,6 +607,7 @@ void main() {
         .validPackage(
           pubspecExtras: {
             'repository': 'https://github.com/dart-lang/test_pkg',
+            'provenance': true,
           },
         )
         .create();

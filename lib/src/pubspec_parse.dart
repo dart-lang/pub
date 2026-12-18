@@ -111,6 +111,27 @@ abstract class PubspecBase {
   bool _parsedPublishTo = false;
   String? _publishTo;
 
+  /// Whether this package declares that its published archive carries a
+  /// cryptographic build provenance attestation (`provenance: true`).
+  bool get provenance {
+    if (_parsedProvenance) return _provenance;
+
+    final value = fields['provenance'];
+    if (value != null && value is! bool) {
+      _error(
+        '"provenance" field must be a boolean.',
+        fields.nodes['provenance']?.span,
+      );
+    }
+
+    _parsedProvenance = true;
+    _provenance = (value as bool?) ?? false;
+    return _provenance;
+  }
+
+  bool _parsedProvenance = false;
+  bool _provenance = false;
+
   /// The list of advisory IDs to be ignored when reporting security advisories
   /// affecting dependencies.
   Set<String> get ignoredAdvisories {

@@ -67,6 +67,7 @@ const _validPubspecKeys = [
   'environment',
   'executables',
   'publish_to',
+  'provenance',
   'false_secrets',
   'flutter',
   'screenshots',

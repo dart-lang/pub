@@ -23,6 +23,16 @@ class PubspecFieldValidator extends Validator {
 
     _validateFieldUrl('documentation');
 
+    if (package.pubspec.fields['provenance'] == true) {
+      final repo = package.pubspec.fields['repository'];
+      if (repo is! String || repo.trim().isEmpty) {
+        errors.add(
+          'A repository must be specified in the "repository" field of '
+          'pubspec.yaml when "provenance: true" is set.',
+        );
+      }
+    }
+
     // Any complex parsing errors in version will be exposed through
     // [Pubspec.allErrors].
     _validateFieldIsString('version');

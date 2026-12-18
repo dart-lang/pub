@@ -37,6 +37,7 @@ void main() {
           'environment': {},
           'executables': '',
           'publish_to': '',
+          'provenance': true,
           'flutter': {},
         }),
       ]).create();
