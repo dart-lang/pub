@@ -38,6 +38,7 @@ import 'validator/relative_version_numbering.dart';
 import 'validator/sdk_constraint.dart';
 import 'validator/size.dart';
 import 'validator/strict_dependencies.dart';
+import 'validator/workspace.dart';
 
 /// The base class for validators that check whether a package is fit for
 /// uploading.
@@ -169,6 +170,7 @@ abstract class Validator {
       LeakDetectionValidator(),
       SizeValidator(),
       DevtoolsExtensionValidator(),
+      WorkspaceValidator(),
     ];
 
     final context = ValidationContext(
