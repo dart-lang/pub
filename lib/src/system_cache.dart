@@ -214,7 +214,17 @@ Consider setting the `PUB_CACHE` variable manually.
     Duration? maxAge,
     Version? allowedRetractedVersion,
   }) async {
-    var versions = await ref.source.doGetVersions(ref, maxAge, this);
+    final source = ref.source;
+    if (!isOffline && source is HostedSource) {
+      return source.getVersions(
+        ref,
+        maxAge,
+        this,
+        allowedRetractedVersion: allowedRetractedVersion,
+      );
+    }
+
+    var versions = await source.doGetVersions(ref, maxAge, this);
 
     versions =
         (await Future.wait(

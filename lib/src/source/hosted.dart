@@ -8,7 +8,6 @@ import 'dart:io' as io;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:collection/collection.dart' show IterableExtension;
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
@@ -410,7 +409,7 @@ class HostedSource extends CachedSource {
     r'^[a-zA-Z_]+[a-zA-Z0-9_]*$',
   );
 
-  List<HostedVersionInfo> _versionInfoFromPackageListing(
+  HostedVersionListing _versionInfoFromPackageListing(
     Map body,
     PackageRef ref,
     Uri location,
@@ -424,72 +423,115 @@ class HostedSource extends CachedSource {
     if (versions is! List) {
       throw const FormatException('versions must be a list');
     }
-    return versions.map((map) {
-      if (map is! Map) {
-        throw const FormatException('versions list element must be a map');
-      }
-      final pubspecData = map['pubspec'];
-      if (pubspecData is! Map) {
-        throw const FormatException('pubspec must be a map');
-      }
+    if (versions.isEmpty) {
+      return HostedVersionListing.empty;
+    }
 
-      final archiveSha256 = map['archive_sha256'];
-      if (archiveSha256 != null && archiveSha256 is! String) {
-        throw const FormatException('archive_sha256 must be a String');
+    final isDiscontinued = body['isDiscontinued'] ?? false;
+    if (isDiscontinued is! bool) {
+      throw const FormatException('isDiscontinued must be a bool');
+    }
+    final replacedBy = body['replacedBy'];
+    if (replacedBy is! String?) {
+      throw const FormatException('replacedBy must be a String');
+    }
+    DateTime? advisoriesDate;
+    final advisoriesUpdated = body['advisoriesUpdated'];
+    if (advisoriesUpdated != null) {
+      if (advisoriesUpdated is! String) {
+        throw const FormatException('advisoriesUpdated must be a String');
       }
-      final parsedContentHash = _parseContentHash(archiveSha256 as String?);
-      final pubspec = Pubspec.fromMap(
-        pubspecData,
-        cache.sources,
-        expectedName: ref.name,
-        location: location,
-        containingDescription: ResolvedHostedDescription(
-          description,
-          sha256: parsedContentHash,
-        ),
-      );
-      final archiveUrl = map['archive_url'];
-      if (archiveUrl is! String) {
-        throw const FormatException('archive_url must be a String');
-      }
-      final isDiscontinued = body['isDiscontinued'] ?? false;
-      if (isDiscontinued is! bool) {
-        throw const FormatException('isDiscontinued must be a bool');
-      }
-      final replacedBy = body['replacedBy'];
-      if (replacedBy is! String?) {
-        throw const FormatException('replacedBy must be a String');
-      }
-      final retracted = map['retracted'] ?? false;
-      if (retracted is! bool) {
-        throw const FormatException('retracted must be a bool');
-      }
-      DateTime? advisoriesDate;
-      final advisoriesUpdated = body['advisoriesUpdated'];
-      if (advisoriesUpdated != null) {
-        if (advisoriesUpdated is! String) {
-          throw const FormatException('advisoriesUpdated must be a String');
+      advisoriesDate = DateTime.parse(advisoriesUpdated);
+    }
+    final sanitizedReplacedBy =
+        replacedBy == null ? null : sanitizeForTerminal(replacedBy);
+    final normalStatus = PackageStatus(
+      isDiscontinued: isDiscontinued,
+      discontinuedReplacedBy: sanitizedReplacedBy,
+      advisoriesUpdated: advisoriesDate,
+    );
+    final retractedStatus = PackageStatus(
+      isDiscontinued: isDiscontinued,
+      discontinuedReplacedBy: sanitizedReplacedBy,
+      isRetracted: true,
+      advisoriesUpdated: advisoriesDate,
+    );
+    final validExpectedName = packageNameRegExp.hasMatch(ref.name);
+
+    return HostedVersionListing(
+      versions.map((map) {
+        if (map is! Map) {
+          throw const FormatException('versions list element must be a map');
         }
-        advisoriesDate = DateTime.parse(advisoriesUpdated);
-      }
-      final status = PackageStatus(
-        isDiscontinued: isDiscontinued,
-        discontinuedReplacedBy:
-            replacedBy == null ? null : sanitizeForTerminal(replacedBy),
-        isRetracted: retracted,
-        advisoriesUpdated: advisoriesDate,
-      );
-      return HostedVersionInfo(
-        pubspec.version,
-        pubspec,
-        Uri.parse(archiveUrl),
-        status,
-        parsedContentHash,
-      );
-    }).toList();
+        final pubspecData = map['pubspec'];
+        if (pubspecData is! Map) {
+          throw const FormatException('pubspec must be a map');
+        }
+
+        final archiveSha256 = map['archive_sha256'];
+        if (archiveSha256 != null && archiveSha256 is! String) {
+          throw const FormatException('archive_sha256 must be a String');
+        }
+        final parsedContentHash = _parseContentHash(archiveSha256 as String?);
+        final archiveUrl = map['archive_url'];
+        if (archiveUrl is! String) {
+          throw const FormatException('archive_url must be a String');
+        }
+        final retracted = map['retracted'] ?? false;
+        if (retracted is! bool) {
+          throw const FormatException('retracted must be a bool');
+        }
+        final status = retracted ? retractedStatus : normalStatus;
+        final parsedArchiveUrl = Uri.parse(archiveUrl);
+
+        Pubspec buildPubspec() => Pubspec.fromMap(
+          pubspecData,
+          cache.sources,
+          expectedName: ref.name,
+          location: location,
+          containingDescription: ResolvedHostedDescription(
+            description,
+            sha256: parsedContentHash,
+          ),
+        );
+
+        Version? parsedVersion;
+        if (validExpectedName && pubspecData['name'] == ref.name) {
+          final versionField = pubspecData['version'];
+          if (versionField == null) {
+            parsedVersion = Version.none;
+          } else if (versionField is String) {
+            try {
+              parsedVersion = Version.parse(versionField);
+            } on FormatException {
+              // Fall through to buildPubspec() to produce the exact error span.
+            }
+          }
+        }
+
+        if (parsedVersion != null) {
+          return HostedVersionInfo.lazy(
+            parsedVersion,
+            buildPubspec,
+            parsedArchiveUrl,
+            status,
+            parsedContentHash,
+          );
+        }
+
+        final pubspec = buildPubspec();
+        return HostedVersionInfo(
+          pubspec.version,
+          pubspec,
+          parsedArchiveUrl,
+          status,
+          parsedContentHash,
+        );
+      }).toList(),
+    );
   }
 
-  Future<List<HostedVersionInfo>> _fetchVersionsNoPrefetching(
+  Future<HostedVersionListing> _fetchVersionsNoPrefetching(
     PackageRef ref,
     SystemCache cache,
   ) async {
@@ -506,13 +548,15 @@ class HostedSource extends CachedSource {
     // Only attach If-None-Match when running on native platforms (dart:io).
     // In browser environments (e.g. web tests), If-None-Match triggers a CORS
     // preflight OPTIONS request which package repositories may not support.
-    final (cachedEtag, cachedDoc) =
+    final cached =
         const bool.fromEnvironment('dart.library.io')
-            ? _cachedVersionListingDoc(ref, cache)
-            : (null, null);
+            ? _loadCachedVersionListing(ref, cache)
+            : null;
+    final cachedEtag = cached?.etag;
+    final cachedListing = cached?.listing;
     final String? bodyText;
     final dynamic body;
-    final List<HostedVersionInfo> result;
+    final HostedVersionListing result;
     try {
       // TODO(sigurdm): Implement cancellation of requests. This probably
       // requires resolution of: https://github.com/dart-lang/http/issues/424.
@@ -543,24 +587,19 @@ class HostedSource extends CachedSource {
       );
 
       if (is304) {
-        if (cachedDoc != null) {
-          try {
-            final res = _versionInfoFromPackageListing(
-              cachedDoc,
-              ref,
-              Uri.file(_versionListingCachePath(ref, cache)),
-              cache,
-            );
-            cache.hostedCache._responseCache[ref] = (DateTime.now(), res);
-            log.io('Version listing for "$packageName" is not modified (304).');
-            return res;
-          } on FormatException {
-            // Cached document was invalid, fall through to refetch.
-          }
+        if (cachedListing != null) {
+          cache.hostedCache._responseCache[ref] = (
+            fetchedAt: DateTime.now(),
+            etag: cachedEtag,
+            listing: cachedListing,
+          );
+          log.io('Version listing for "$packageName" is not modified (304).');
+          return cachedListing;
         }
         // If the cache was missing/corrupted despite having an ETag, refetch
         // unconditionally.
         tryDeleteEntry(_versionListingCachePath(ref, cache));
+        cache.hostedCache._responseCache.remove(ref);
         return await _fetchVersionsNoPrefetching(ref, cache);
       }
 
@@ -585,7 +624,10 @@ class HostedSource extends CachedSource {
           ref,
           cache,
           etag: responseEtag,
+          listing: result,
         );
+      } else {
+        cache.hostedCache._responseCache.remove(ref);
       }
       return result;
     } on Exception catch (error, stackTrace) {
@@ -593,7 +635,7 @@ class HostedSource extends CachedSource {
     }
   }
 
-  Future<List<HostedVersionInfo>> fetchVersions(
+  Future<HostedVersionListing> fetchVersions(
     HostedRefAndCache refAndCache,
   ) async {
     final ref = refAndCache.ref;
@@ -607,12 +649,13 @@ class HostedSource extends CachedSource {
     /// Prefetch the dependencies of the latest version, we are likely to need
     /// them later.
     void prescheduleDependenciesOfLatest(
-      List<HostedVersionInfo>? listing,
+      HostedVersionListing? listing,
       SystemCache cache,
     ) {
-      if (listing == null || listing.isEmpty) return;
-      var latestVersion = listing.first;
-      for (final e in listing.skip(1)) {
+      final versions = listing?.versions;
+      if (versions == null || versions.isEmpty) return;
+      var latestVersion = versions.first;
+      for (final e in versions.skip(1)) {
         if (e.version > latestVersion.version) {
           latestVersion = e;
         }
@@ -906,25 +949,21 @@ class HostedSource extends CachedSource {
         await _fetchAdvisories(id.toRef(), cache);
   }
 
-  /// If a cached version listing response for [ref] exists on disk and is less
-  /// than [maxAge] old it is parsed and returned.
+  /// Loads a cached version listing from memory or disk, returning its
+  /// timestamp, optional ETag, and parsed versions.
   ///
-  /// Otherwise deletes a cached response if it exists and returns `null`.
-  ///
-  /// If [maxAge] is not given, we will try to get the cached version no matter
-  /// how old it is.
-  Future<List<HostedVersionInfo>?> _cachedVersionListingResponse(
+  /// When [maxAge] is provided, stale entries are deleted and `null` is
+  /// returned.
+  _CachedVersionListing? _loadCachedVersionListing(
     PackageRef ref,
     SystemCache cache, {
     Duration? maxAge,
-  }) async {
+  }) {
     final cachedInfo = cache.hostedCache._responseCache[ref];
     if (cachedInfo != null) {
-      final (cacheTimestamp, versionInfo) = cachedInfo;
-      final cacheAge = DateTime.now().difference(cacheTimestamp);
+      final cacheAge = DateTime.now().difference(cachedInfo.fetchedAt);
       if (maxAge == null || maxAge > cacheAge) {
-        // The cached value is not too old.
-        return versionInfo;
+        return cachedInfo;
       }
     }
     final cachePath = _versionListingCachePath(ref, cache);
@@ -940,16 +979,21 @@ class HostedSource extends CachedSource {
             );
           }
           final timestamp = cachedDoc['_fetchedAt'];
-          if (timestamp is! String) {
+          final DateTime parsedTimestamp;
+          if (timestamp is String) {
+            parsedTimestamp = DateTime.parse(timestamp);
+          } else if (maxAge == null) {
+            parsedTimestamp = stat.modified;
+          } else {
             throw const FormatException(
               'Broken cached version listing response',
             );
           }
-          final parsedTimestamp = DateTime.parse(timestamp);
           final cacheAge = DateTime.now().difference(parsedTimestamp);
           if (maxAge != null && cacheAge > maxAge) {
             // Too old according to internal timestamp - delete.
             tryDeleteEntry(cachePath);
+            cache.hostedCache._responseCache.remove(ref);
           } else {
             final res = _versionInfoFromPackageListing(
               cachedDoc,
@@ -957,22 +1001,48 @@ class HostedSource extends CachedSource {
               Uri.file(cachePath),
               cache,
             );
-            cache.hostedCache._responseCache[ref] = (parsedTimestamp, res);
-            return res;
+            final etag = cachedDoc['_etag'];
+            final validEtag =
+                etag is String && _isValidETag(etag) ? etag.trim() : null;
+            final entry = (
+              fetchedAt: parsedTimestamp,
+              etag: validEtag,
+              listing: res,
+            );
+            cache.hostedCache._responseCache[ref] = entry;
+            return entry;
           }
         } on io.IOException {
           // Could not read the file. Delete if it exists.
           tryDeleteEntry(cachePath);
+          cache.hostedCache._responseCache.remove(ref);
         } on FormatException {
           // Decoding error - bad file or bad timestamp. Delete the file.
           tryDeleteEntry(cachePath);
+          cache.hostedCache._responseCache.remove(ref);
         }
       } else {
         // File too old
         tryDeleteEntry(cachePath);
+        cache.hostedCache._responseCache.remove(ref);
       }
     }
     return null;
+  }
+
+  /// If a cached version listing response for [ref] exists on disk and is less
+  /// than [maxAge] old it is parsed and returned.
+  ///
+  /// Otherwise deletes a cached response if it exists and returns `null`.
+  ///
+  /// If [maxAge] is not given, we will try to get the cached version no matter
+  /// how old it is.
+  Future<HostedVersionListing?> _cachedVersionListingResponse(
+    PackageRef ref,
+    SystemCache cache, {
+    Duration? maxAge,
+  }) async {
+    return _loadCachedVersionListing(ref, cache, maxAge: maxAge)?.listing;
   }
 
   Future<void> _cacheAdvisoriesResponse(
@@ -1003,56 +1073,63 @@ class HostedSource extends CachedSource {
     return _etagRegExp.hasMatch(trimmed);
   }
 
-  /// Returns the cached ETag and decoded JSON document for [ref] if one is
-  /// stored in `.cache/<pkg>-versions.json`.
-  (String? etag, Map<String, dynamic>? doc) _cachedVersionListingDoc(
-    PackageRef ref,
-    SystemCache cache,
-  ) {
-    final cachePath = _versionListingCachePath(ref, cache);
-    try {
-      final cachedDoc = jsonDecode(readTextFile(cachePath));
-      if (cachedDoc is Map<String, dynamic>) {
-        final etag = cachedDoc['_etag'];
-        final validEtag =
-            etag is String && _isValidETag(etag) ? etag.trim() : null;
-        return (validEtag, cachedDoc);
-      }
-    } on io.IOException {
-      // Ignore read errors (e.g. file does not exist).
-    } on FormatException {
-      // Corrupted file on disk. Delete it so subsequent requests don't trip.
-      tryDeleteEntry(cachePath);
-    }
-    return (null, null);
-  }
-
   /// Saves the (decoded) response from package-listing of [ref].
   Future<void> _cacheVersionListingResponse(
     Map<String, dynamic> body,
     PackageRef ref,
     SystemCache cache, {
     String? etag,
+    HostedVersionListing? listing,
   }) async {
     final path = _versionListingCachePath(ref, cache);
     final validEtag = _isValidETag(etag) ? etag!.trim() : null;
+    final now = DateTime.now();
     try {
       ensureDir(p.dirname(path));
       await writeTextFileAsync(
         path,
         jsonEncode(<String, dynamic>{
           ...body,
-          '_fetchedAt': DateTime.now().toIso8601String(),
+          '_fetchedAt': now.toIso8601String(),
           if (validEtag != null) '_etag': validEtag,
         }),
       );
-      // Delete the entry in the in-memory cache to maintain the invariant that
-      // cached information in memory is the same as that on the disk.
-      cache.hostedCache._responseCache.remove(ref);
+      if (listing != null) {
+        cache.hostedCache._responseCache[ref] = (
+          fetchedAt: now,
+          etag: validEtag,
+          listing: listing,
+        );
+      } else {
+        // Delete the entry in the in-memory cache to maintain the invariant
+        // that cached information in memory is the same as that on the disk.
+        cache.hostedCache._responseCache.remove(ref);
+      }
     } on io.IOException catch (e) {
       // Not being able to write this cache is not fatal. Just move on...
       log.fine('Failed writing cache file. $e');
     }
+  }
+
+  Future<HostedVersionListing> _getVersionListing(
+    PackageRef ref,
+    Duration? maxAge,
+    SystemCache cache,
+  ) async {
+    var versionListing = cache.hostedCache.scheduler.peek(
+      HostedRefAndCache(ref, cache),
+    );
+    if (maxAge != null) {
+      // Do we have a cached version response on disk?
+      versionListing ??= await _cachedVersionListingResponse(
+        ref,
+        cache,
+        maxAge: maxAge,
+      );
+    }
+    return versionListing ??= await cache.hostedCache.scheduler.schedule(
+      HostedRefAndCache(ref, cache),
+    );
   }
 
   @override
@@ -1083,36 +1160,17 @@ class HostedSource extends CachedSource {
     if (cache.isOffline) {
       // Do we have a cached version response on disk?
       final versionListing = await _cachedVersionListingResponse(ref, cache);
-
-      if (versionListing == null) {
-        return null;
-      }
-      return versionListing.firstWhereOrNull(
-        (HostedVersionInfo l) => l.version == version,
-      );
+      return versionListing?[version];
     }
-    // Did we already get info for this package?
-    var versionListing = cache.hostedCache.scheduler.peek(
-      HostedRefAndCache(ref, cache),
+    final versionListing = await _getVersionListing(
+      ref,
+      maxAge,
+      cache,
+    ).catchError(
+      (_) async => HostedVersionListing.empty,
+      test: (error) => error is Exception,
     );
-    if (maxAge != null) {
-      // Do we have a cached version response on disk?
-      versionListing ??= await _cachedVersionListingResponse(
-        ref,
-        cache,
-        maxAge: maxAge,
-      );
-    }
-    // Otherwise retrieve the info from the host.
-    versionListing ??= await cache.hostedCache.scheduler
-        .schedule(HostedRefAndCache(ref, cache))
-        // Failures retrieving the listing here should just be ignored.
-        .catchError(
-          (_) async => <HostedVersionInfo>[],
-          test: (error) => error is Exception,
-        );
-
-    return versionListing.firstWhereOrNull((l) => l.version == version);
+    return versionListing[version];
   }
 
   // The path to .cache directory inside the pub cache
@@ -1180,32 +1238,39 @@ class HostedSource extends CachedSource {
 
       return offlineVersions;
     }
-    var versionListing = cache.hostedCache.scheduler.peek(
-      HostedRefAndCache(ref, cache),
-    );
-    if (maxAge != null) {
-      // Do we have a cached version response on disk?
-      versionListing ??= await _cachedVersionListingResponse(
-        ref,
-        cache,
-        maxAge: maxAge,
-      );
+    final versionListing = await _getVersionListing(ref, maxAge, cache);
+    return [
+      for (final info in versionListing.versions)
+        PackageId(
+          ref.name,
+          info.version,
+          ResolvedHostedDescription(description, sha256: info.archiveSha256),
+        ),
+    ];
+  }
+
+  /// Returns all non-retracted versions (plus [allowedRetractedVersion] if
+  /// specified) for [ref] in a single pass without per-version status lookups.
+  Future<List<PackageId>> getVersions(
+    PackageRef ref,
+    Duration? maxAge,
+    SystemCache cache, {
+    Version? allowedRetractedVersion,
+  }) async {
+    final description = ref.description;
+    if (description is! HostedDescription) {
+      throw ArgumentError('Wrong source');
     }
-    versionListing ??= await cache.hostedCache.scheduler.schedule(
-      HostedRefAndCache(ref, cache),
-    );
-    return versionListing
-        .map(
-          (i) => PackageId(
+    final versionListing = await _getVersionListing(ref, maxAge, cache);
+    return [
+      for (final info in versionListing.versions)
+        if (!info.status.isRetracted || info.version == allowedRetractedVersion)
+          PackageId(
             ref.name,
-            i.version,
-            ResolvedHostedDescription(
-              ref.description as HostedDescription,
-              sha256: i.archiveSha256,
-            ),
+            info.version,
+            ResolvedHostedDescription(description, sha256: info.archiveSha256),
           ),
-        )
-        .toList();
+    ];
   }
 
   @override
@@ -1274,11 +1339,11 @@ class HostedSource extends CachedSource {
         hint: 'Try again without --offline!',
       );
     }
-    final versions = await cache.hostedCache.scheduler.schedule(
+    final listing = await cache.hostedCache.scheduler.schedule(
       HostedRefAndCache(id.toRef(), cache),
     );
     final url = _listVersionsUrl(id.toRef());
-    return versions.firstWhereOrNull((i) => i.version == id.version)?.pubspec ??
+    return listing[id.version]?.pubspec ??
         (throw PackageNotFoundException('Could not find package $id at $url'));
   }
 
@@ -1641,12 +1706,10 @@ class HostedSource extends CachedSource {
     // a custom package server may include a temporary signature in the
     // query-string as is the case with signed S3 URLs. And we wish to allow for
     // such URLs to be used.
-    final versions = await cache.hostedCache.scheduler.schedule(
+    final listing = await cache.hostedCache.scheduler.schedule(
       HostedRefAndCache(id.toRef(), cache),
     );
-    final versionInfo = versions.firstWhereOrNull(
-      (i) => i.version == id.version,
-    );
+    final versionInfo = listing[id.version];
     final packageName = id.name;
     final version = id.version;
     if (versionInfo == null) {
@@ -2089,23 +2152,70 @@ class ResolvedHostedDescription extends ResolvedDescription {
       ResolvedHostedDescription(description, sha256: newSha256);
 }
 
-/// Information about a package version retrieved from /api/packages/$package<
+/// A parsed package version listing with lazy O(1) lookup by version.
+class HostedVersionListing {
+  static final empty = HostedVersionListing(const []);
+
+  final List<HostedVersionInfo> versions;
+  Map<Version, HostedVersionInfo>? _byVersion;
+
+  HostedVersionListing(this.versions);
+
+  HostedVersionInfo? operator [](Version version) {
+    if (versions.isEmpty) return null;
+    var index = _byVersion;
+    if (index == null) {
+      index = {};
+      for (final info in versions) {
+        index.putIfAbsent(info.version, () => info);
+      }
+      _byVersion = index;
+    }
+    return index[version];
+  }
+}
+
+/// Information about a package version retrieved from /api/packages/$package
 class HostedVersionInfo {
-  final Pubspec pubspec;
-  final Uri archiveUrl;
   final Version version;
+  final Uri archiveUrl;
 
   /// The sha256 digest of the archive according to the package-repository.
   final Uint8List? archiveSha256;
   final PackageStatus status;
 
+  Pubspec? _pubspec;
+  Pubspec Function()? _pubspecLoader;
+
+  /// The parsed pubspec for this version.
+  ///
+  /// Constructed lazily on first access to avoid wrapping every historical
+  /// version's pubspec map in YAML nodes when only a few versions are
+  /// inspected by the solver.
+  Pubspec get pubspec {
+    final existing = _pubspec;
+    if (existing != null) return existing;
+    final loaded = _pubspecLoader!();
+    _pubspec = loaded;
+    _pubspecLoader = null;
+    return loaded;
+  }
+
   HostedVersionInfo(
     this.version,
-    this.pubspec,
+    Pubspec pubspec,
     this.archiveUrl,
     this.status,
     this.archiveSha256,
-  );
+  ) : _pubspec = pubspec;
+
+  HostedVersionInfo.lazy(
+    this.version,
+    Pubspec Function() pubspecLoader,
+    this.archiveUrl,
+    this.status,
+    this.archiveSha256,
+  ) : _pubspecLoader = pubspecLoader;
 }
 
 /// Information about a security advisory affecting a package. The information
@@ -2301,6 +2411,9 @@ int? _parseCrc32c(Map<String, String> headers, String fileName) {
   return null;
 }
 
+typedef _CachedVersionListing =
+    ({DateTime fetchedAt, String? etag, HostedVersionListing listing});
+
 /// State that is cached for the HostedSource.
 final class HostedSourceCache {
   /// A pool to rate-limit concurrent network requests to pub.dev.
@@ -2310,8 +2423,7 @@ final class HostedSourceCache {
   ///
   /// This allows rate-limiting requests and speculative pre-fetching of
   /// dependencies.
-  final RateLimitedScheduler<HostedRefAndCache, List<HostedVersionInfo>>
-  scheduler;
+  final RateLimitedScheduler<HostedRefAndCache, HostedVersionListing> scheduler;
 
   /// An in-memory cache to store the cached version listing loaded from
   /// [HostedSource._versionListingCachePath].
@@ -2319,8 +2431,7 @@ final class HostedSourceCache {
   /// Invariant: Entries in this cache are the parsed version of the exact same
   /// information cached on disk. I.e. if the entry is present in this cache,
   /// there will not be a newer version on disk.
-  final Map<PackageRef, (DateTime, List<HostedVersionInfo>)> _responseCache =
-      {};
+  final Map<PackageRef, _CachedVersionListing> _responseCache = {};
 
   /// An in-memory cache to store the futures of fetched security advisories.
   final Map<PackageId, Future<List<Advisory>?>> _advisoriesCache = {};
