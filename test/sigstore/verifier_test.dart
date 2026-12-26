@@ -145,4 +145,55 @@ void main() {
 
     expect(result.isValid, isFalse);
   });
+
+  test('cryptographically verifies a real Rekor v2 DSSE bundle', () {
+    // The `rekor2-dsse-happy-path` conformance fixture uses Rekor v2
+    // (`hashedrekord/0.0.2`, Ed25519 C2SP checkpoint, RFC 3161 TSA timestamp,
+    // no `integratedTime`). Its DSSE payload is a minimal SLSA stub rather than
+    // a GitHub Actions workflow provenance statement, so cryptographic
+    // verification succeeds (populating signerIdentity and oidcIssuer) before
+    // provenance parsing rejects the missing `externalParameters`.
+    final verifier = PubAttestationVerifier(
+      overrideTrustedRootJson: rekor2StagingTrustedRootJson,
+    );
+
+    final result = verifier.verify(
+      packageName: 'sample',
+      packageVersion: Version(1, 0, 0),
+      archiveSha256: sha256.convert(sampleArtifactBytes).bytes,
+      bundleJson: rekor2DsseBundleJson,
+      expectedRepository:
+          'https://github.com/sigstore-conformance/'
+          'extremely-dangerous-public-oidc-beacon',
+    );
+
+    expect(result.isValid, isFalse);
+    expect(
+      result.signerIdentity,
+      'https://github.com/sigstore-conformance/'
+      'extremely-dangerous-public-oidc-beacon/.github/workflows/'
+      'extremely-dangerous-oidc-beacon.yml@refs/heads/main',
+    );
+    expect(result.oidcIssuer, githubActionsOidcIssuer);
+    expect(result.errors.single, contains('externalParameters'));
+
+    // Tampering with the archive digest must fail during Rekor v2 signature
+    // verification, before any identity is returned.
+    final tampered = verifier.verify(
+      packageName: 'sample',
+      packageVersion: Version(1, 0, 0),
+      archiveSha256: sha256.convert(Uint8List.fromList([1, 2, 3])).bytes,
+      bundleJson: rekor2DsseBundleJson,
+      expectedRepository:
+          'https://github.com/sigstore-conformance/'
+          'extremely-dangerous-public-oidc-beacon',
+    );
+
+    expect(tampered.isValid, isFalse);
+    expect(tampered.signerIdentity, isNull);
+    expect(
+      tampered.errors.single,
+      'Attestation signature verification failed.',
+    );
+  });
 }
