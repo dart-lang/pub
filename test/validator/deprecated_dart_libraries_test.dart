@@ -13,7 +13,10 @@ import 'utils.dart';
 
 void main() {
   group('should consider a package valid if it', () {
-    setUp(d.validPackage().create);
+    setUp(() async {
+      await servePackages();
+      await d.validPackage().create();
+    });
 
     test('imports only non-deprecated dart:* libraries', () async {
       await d.dir(appPath, [
@@ -61,7 +64,10 @@ void main() {
   });
 
   group('should warn if a package', () {
-    setUp(d.validPackage().create);
+    setUp(() async {
+      await servePackages();
+      await d.validPackage().create();
+    });
 
     test(
       'imports dart:mirrors in lib/ even when ignored by analyzer',

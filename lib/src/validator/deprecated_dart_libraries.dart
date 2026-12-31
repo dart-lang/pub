@@ -5,12 +5,8 @@
 import 'dart:async';
 
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:stack_trace/stack_trace.dart';
 
-import '../dart.dart';
-import '../log.dart' as log;
 import '../path.dart';
-import '../utils.dart';
 import '../validator.dart';
 
 /// Validates that published Dart files do not import or export deprecated
@@ -30,21 +26,12 @@ class DeprecatedDartLibrariesValidator extends Validator {
     'dart:web_gl',
   };
 
-  /// Published directories and hook entrypoints to scan (matching
-  /// `AnalyzeValidator`).
-  static const _entriesToCheck = [
-    'bin',
-    'hook/build.dart',
-    'hook/link.dart',
-    'lib',
-  ];
-
   static const _maxFilesPerLibrary = 5;
 
   @override
   Future<void> validate() async {
     final dartFiles =
-        _entriesToCheck
+        Validator.publishedDartEntries
             .expand(
               (entry) => filesBeneath(
                 entry,
@@ -54,28 +41,16 @@ class DeprecatedDartLibrariesValidator extends Validator {
             .toList();
     if (dartFiles.isEmpty) return;
 
-    final packagePath = p.normalize(p.absolute(package.dir));
-    final analysisContextManager = AnalysisContextManager(packagePath);
-
     final usages = <String, Set<String>>{};
     for (final file in dartFiles) {
-      List<UriBasedDirective> directives;
-      try {
-        directives = analysisContextManager.parseImportsAndExports(file);
-      } on AnalyzerErrorGroup catch (e, s) {
-        // Ignore files that do not parse.
-        log.fine(getErrorMessage(e));
-        log.fine(Chain.forTrace(s).terse.toString());
-        continue;
-      }
+      final directives = context.parseImportsAndExports(file);
+      if (directives == null) continue;
 
       final relPath = p.posix.joinAll(p.split(package.relative(file)));
-      for (final directive in directives) {
-        for (final uri in _directiveUris(directive)) {
-          if (_deprecatedLibraries.contains(uri)) {
-            usages.putIfAbsent(uri, () => <String>{}).add(relPath);
-          }
-        }
+      for (final uri in directives
+          .expand(_directiveUris)
+          .where(_deprecatedLibraries.contains)) {
+        usages.putIfAbsent(uri, () => <String>{}).add(relPath);
       }
     }
 
@@ -108,11 +83,10 @@ class DeprecatedDartLibrariesValidator extends Validator {
   Iterable<String> _directiveUris(UriBasedDirective directive) sync* {
     final primaryUri = directive.uri.stringValue;
     if (primaryUri != null) yield primaryUri;
-    if (directive is NamespaceDirective) {
-      for (final config in directive.configurations) {
-        final configUri = config.uri.stringValue;
-        if (configUri != null) yield configUri;
-      }
+    if (directive is! NamespaceDirective) return;
+    for (final config in directive.configurations) {
+      final configUri = config.uri.stringValue;
+      if (configUri != null) yield configUri;
     }
   }
 }

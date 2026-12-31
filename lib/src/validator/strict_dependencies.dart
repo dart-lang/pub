@@ -7,13 +7,9 @@ import 'dart:async';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:collection/collection.dart';
 import 'package:source_span/source_span.dart';
-import 'package:stack_trace/stack_trace.dart';
 
-import '../dart.dart';
 import '../io.dart';
-import '../log.dart' as log;
 import '../path.dart';
-import '../utils.dart';
 import '../validator.dart';
 
 /// Validates that Dart source files only import declared dependencies.
@@ -23,20 +19,10 @@ class StrictDependenciesValidator extends Validator {
   /// Files that do not parse and directives that don't import or export
   /// `package:` URLs are ignored.
   Iterable<_Usage> _findPackages(Iterable<String> files) sync* {
-    final packagePath = p.normalize(p.absolute(package.dir));
-    final analysisContextManager = AnalysisContextManager(packagePath);
-
     for (var file in files) {
-      List<UriBasedDirective> directives;
+      final directives = context.parseImportsAndExports(file);
+      if (directives == null) continue;
       final contents = readTextFile(file);
-      try {
-        directives = analysisContextManager.parseImportsAndExports(file);
-      } on AnalyzerErrorGroup catch (e, s) {
-        // Ignore files that do not parse.
-        log.fine(getErrorMessage(e));
-        log.fine(Chain.forTrace(s).terse.toString());
-        continue;
-      }
 
       for (var directive in directives) {
         Uri? url;
@@ -75,12 +61,7 @@ class StrictDependenciesValidator extends Validator {
   /// The [devDeps] are used to generate special warnings for files that import
   /// dev dependencies.
   void _validateLibBinHook(Set<String> deps, Set<String> devDeps) {
-    for (var usage in _usagesBeneath([
-      'bin',
-      'hook/build.dart',
-      'hook/link.dart',
-      'lib',
-    ])) {
+    for (var usage in _usagesBeneath(Validator.publishedDartEntries)) {
       if (!deps.contains(usage.package)) {
         if (devDeps.contains(usage.package)) {
           errors.add(usage.dependencyMisplaceMessage());

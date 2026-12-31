@@ -4,15 +4,19 @@
 
 import 'dart:async';
 
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:meta/meta.dart';
 import 'package:pub_semver/pub_semver.dart';
+import 'package:stack_trace/stack_trace.dart';
 
+import 'dart.dart';
 import 'entrypoint.dart';
 import 'log.dart' as log;
 import 'package.dart';
 import 'path.dart';
 import 'sdk.dart';
 import 'system_cache.dart';
+import 'utils.dart';
 import 'validator/analyze.dart';
 import 'validator/changelog.dart';
 import 'validator/compiled_dartdoc.dart';
@@ -48,6 +52,15 @@ import 'validator/strict_dependencies.dart';
 /// package not to be uploaded; warnings will require the user to confirm the
 /// upload.
 abstract class Validator {
+  /// Published directories and hook entrypoints scanned by Dart source
+  /// validators.
+  static const publishedDartEntries = [
+    'bin',
+    'lib',
+    'hook/build.dart',
+    'hook/link.dart',
+  ];
+
   /// The accumulated errors for this validator.
   ///
   /// Filled by calling [validate].
@@ -237,10 +250,36 @@ class ValidationContext {
   final Uri serverUrl;
   final List<String> files;
 
+  AnalysisContextManager? _analysisContextManager;
+  final _parsedDirectivesCache = <String, List<UriBasedDirective>?>{};
+
   ValidationContext(
     this.entrypoint,
     this.packageSize,
     this.serverUrl,
     this.files,
   );
+
+  /// Parses and caches import/export directives in [file].
+  ///
+  /// Returns `null` if [file] fails to parse.
+  List<UriBasedDirective>? parseImportsAndExports(String file) {
+    final normalizedPath = p.normalize(p.absolute(file));
+    if (_parsedDirectivesCache.containsKey(normalizedPath)) {
+      return _parsedDirectivesCache[normalizedPath];
+    }
+    final manager =
+        _analysisContextManager ??= AnalysisContextManager(
+          p.normalize(p.absolute(entrypoint.workPackage.dir)),
+        );
+    try {
+      return _parsedDirectivesCache[normalizedPath] = manager
+          .parseImportsAndExports(normalizedPath);
+    } on AnalyzerErrorGroup catch (e, s) {
+      // Ignore files that do not parse.
+      log.fine(getErrorMessage(e));
+      log.fine(Chain.forTrace(s).terse.toString());
+      return _parsedDirectivesCache[normalizedPath] = null;
+    }
+  }
 }
