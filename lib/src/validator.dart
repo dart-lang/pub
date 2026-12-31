@@ -18,6 +18,7 @@ import 'validator/changelog.dart';
 import 'validator/compiled_dartdoc.dart';
 import 'validator/dependency.dart';
 import 'validator/dependency_override.dart';
+import 'validator/deprecated_dart_libraries.dart';
 import 'validator/deprecated_fields.dart';
 import 'validator/devtools_extension.dart';
 import 'validator/directory.dart';
@@ -154,6 +155,7 @@ abstract class Validator {
       PubspecFieldValidator(),
       DependencyValidator(),
       DependencyOverrideValidator(),
+      DeprecatedDartLibrariesValidator(),
       DeprecatedFieldsValidator(),
       DirectoryValidator(),
       ExecutableValidator(),
