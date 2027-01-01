@@ -767,7 +767,7 @@ extension RetrieveFlags on ArgResults {
 /// Only allowd printable ASCII, map anything else to whitespace, take at-most
 /// 1024 characters.
 String sanitizeForTerminal(String input) => String.fromCharCodes(
-  input.runes.map((r) => 32 <= r && r <= 127 ? r : 32).take(1024),
+  input.runes.map((r) => 32 <= r && r <= 126 ? r : 32).take(1024),
 );
 
 extension ExpectField on YamlMap {

@@ -208,6 +208,8 @@ b: {}'''),
         'bar ]52;c;evil baz',
       );
       expect(sanitizeForTerminal('hello\x00world'), 'hello world');
+      expect(sanitizeForTerminal('hello\x7fworld'), 'hello world');
+      expect(sanitizeForTerminal(' ~'), ' ~');
       expect(sanitizeForTerminal('unicode: 🚀'), 'unicode:  ');
     });
 
