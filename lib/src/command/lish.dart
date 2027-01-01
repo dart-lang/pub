@@ -486,6 +486,12 @@ the \$PUB_HOSTED_URL environment variable.''');
     final host = computeHost(pubspec);
     Uint8List? attestationBytes;
     if (_withAttestation != null) {
+      if (!pubspec.provenance) {
+        dataError(
+          'The "provenance: true" field must be set in pubspec.yaml when '
+          'publishing with an attestation.',
+        );
+      }
       final repository = pubspec.fields['repository']?.toString();
       if (repository == null || repository.trim().isEmpty) {
         dataError(
@@ -606,6 +612,13 @@ the \$PUB_HOSTED_URL environment variable.''');
       return;
     }
     if (_toArchive == null) {
+      if (publication.pubspec.provenance &&
+          publication.attestationBytes == null) {
+        dataError(
+          'This package declares "provenance: true" in pubspec.yaml, so it '
+          'must be published with `--from-archive` and `--with-attestation`.',
+        );
+      }
       final host = computeHost(publication.pubspec);
       await _confirmUpload(publication, host);
 
