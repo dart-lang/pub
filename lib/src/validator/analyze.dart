@@ -12,17 +12,9 @@ import '../validator.dart';
 
 /// Runs `dart analyze` and gives a warning if it returns non-zero.
 class AnalyzeValidator extends Validator {
-  // Only analyze dart code in the following sub-folders and files.
-  static const List<String> _entriesToAnalyze = [
-    'bin',
-    'lib',
-    'hook/build.dart',
-    'hook/link.dart',
-  ];
-
   @override
   Future<void> validate() async {
-    final entries = _entriesToAnalyze
+    final entries = Validator.publishedDartEntries
         .map((entry) => p.joinAll([package.dir, ...entry.split('/')]))
         .where(entryExists);
     final result = await runProcess(platform.resolvedExecutable, [
