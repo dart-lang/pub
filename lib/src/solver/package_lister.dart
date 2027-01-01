@@ -14,6 +14,7 @@ import '../package.dart';
 import '../package_name.dart';
 import '../pubspec.dart';
 import '../sdk.dart';
+import '../source/cached.dart';
 import '../source/root.dart';
 import '../system_cache.dart';
 import '../utils.dart';
@@ -221,15 +222,21 @@ class PackageLister {
         ];
       } on PackageNotFoundException catch (error) {
         // We can only get here if the lockfile refers to a specific package
-        // version that doesn't exist (probably because it was yanked), or,
-        // when offline, that is not in the system cache.
+        // version that doesn't exist (probably because it was yanked or a local
+        // package's version changed), or, when offline, that is not in the
+        // system cache.
         _knownInvalidVersions = _knownInvalidVersions.union(id.version);
         if (_systemCache.isOffline &&
+            id.source is CachedSource &&
             !id.description.description.hasMultipleVersions) {
           // The other version of the package (such as the cached revision of a
           // git ref) can have the same version number, so marking the locked
           // version as invalid would report no matching versions. Report the
           // missing package instead, with its hint.
+          //
+          // Uncached single-version sources (path and SDK) are read directly
+          // from disk and can change version in place, so they fall through to
+          // invalidate only the locked version.
           return [
             Incompatibility([
               Term(id.toRef().withConstraint(VersionConstraint.any), true),

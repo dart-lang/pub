@@ -135,6 +135,51 @@ void main() {
             .validate();
       });
 
+      test(
+        'unlocks an SDK dependency when the version changes offline',
+        () async {
+          await d
+              .appDir(
+                dependencies: {
+                  'foo': {'sdk': 'flutter'},
+                },
+              )
+              .create();
+          await pubCommand(
+            command,
+            environment: {'FLUTTER_ROOT': p.join(d.sandbox, 'flutter')},
+          );
+
+          await d
+              .file(
+                '$appPath/pubspec.lock',
+                allOf([contains('0.0.1'), isNot(contains('0.0.2'))]),
+              )
+              .validate();
+
+          await d.dir('flutter/packages/foo', [
+            d.libPubspec('foo', '0.0.2'),
+          ]).create();
+          await pubCommand(
+            command,
+            args: ['--offline'],
+            warning:
+                command == RunCommand.upgrade
+                    ? 'Warning: Upgrading when offline may not update you '
+                        'to the latest versions of your dependencies.'
+                    : null,
+            environment: {'FLUTTER_ROOT': p.join(d.sandbox, 'flutter')},
+          );
+
+          await d
+              .file(
+                '$appPath/pubspec.lock',
+                allOf([isNot(contains('0.0.1')), contains('0.0.2')]),
+              )
+              .validate();
+        },
+      );
+
       // Regression test for #1883
       test("doesn't fail if the Flutter SDK's version file doesn't exist when "
           'nothing depends on Flutter', () async {
