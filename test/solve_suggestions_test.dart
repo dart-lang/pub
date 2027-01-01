@@ -95,6 +95,19 @@ void main() {
         ),
       ]),
     );
+    await pubGet(
+      args: ['--color'],
+      error: allOf([
+        contains(
+          '* Consider downgrading your constraint on \u001b[36mfoo\u001b[39m: '
+          'dart pub add foo:^0.9.0',
+        ),
+        contains(
+          '* Try upgrading your constraint on \u001b[36mbar\u001b[39m: '
+          'dart pub add dev:bar:^2.0.0',
+        ),
+      ]),
+    );
   });
 
   test('suggests an update to an empty package constraint', () async {
