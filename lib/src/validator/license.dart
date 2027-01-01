@@ -9,7 +9,7 @@ import '../path.dart';
 import '../validator.dart';
 
 final licenseLike = RegExp(
-  r'^(([a-zA-Z0-9]+[-_])?(LICENSE|COPYING)|UNLICENSE)(\..*)?$',
+  r'^(([a-zA-Z0-9]+[-_])?(LICEN[SC]E|COPYING)|UNLICEN[SC]E)(\..*)?$',
 );
 
 /// A validator that checks that a LICENSE-like file exists.
@@ -28,7 +28,7 @@ class LicenseValidator extends Validator {
           final firstCandidate = candidates.first;
           warnings.add(
             'Please consider renaming $firstCandidate to `LICENSE`. '
-            'See https://dart.dev/tools/pub/publishing#important-files.',
+            'See https://dart.dev/tools/pub/publishing#prepare-your-package-for-publication.',
           );
         }
         return;

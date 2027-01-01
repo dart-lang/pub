@@ -59,6 +59,13 @@ void main() {
       await d.file(p.join(appPath, 'LICENSE.md'), '').create();
       await expectValidationDeprecated(license, warnings: isNotEmpty);
     });
+
+    test('has a British English LICENCE file', () async {
+      await d.validPackage().create();
+      deleteEntry(p.join(d.sandbox, appPath, 'LICENSE'));
+      await d.file(p.join(appPath, 'LICENCE'), '').create();
+      await expectValidationDeprecated(license, warnings: isNotEmpty);
+    });
   });
 
   group('should consider a package invalid if it', () {
