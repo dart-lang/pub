@@ -839,8 +839,11 @@ To update `$lockFilePath` run `$topLevelProgram pub get`$suffix without
           return true;
         }
 
+        // An override in another workspace package also applies to this one.
+        final effective =
+            workspaceRoot.allOverridesInWorkspace[dep.name] ?? dep;
         final locked = lockFile.packages[dep.name];
-        return locked != null && dep.allows(locked);
+        return locked != null && effective.allows(locked);
       }
 
       for (final MapEntry(key: sdkName, value: constraint)
@@ -889,17 +892,7 @@ To update `$lockFilePath` run `$topLevelProgram pub get`$suffix without
         if (source is CachedSource) continue;
 
         try {
-          if (cache
-              .load(id)
-              .dependencies
-              .values
-              .every(
-                (dep) =>
-                    workspaceRoot.allOverridesInWorkspace.containsKey(
-                      dep.name,
-                    ) ||
-                    isDependencyUpToDate(dep),
-              )) {
+          if (cache.load(id).dependencies.values.every(isDependencyUpToDate)) {
             continue;
           }
         } on FileException {

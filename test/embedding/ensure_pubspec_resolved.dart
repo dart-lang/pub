@@ -83,6 +83,27 @@ void testEnsurePubspecResolved() {
         );
       });
 
+      test('a dependency override has changed', () async {
+        Future<void> overrideFoo(String version) =>
+            d.dir(appPath, [
+              d.appPubspec(
+                dependencies: {'foo': 'any'},
+                extras: {
+                  'dependency_overrides': {'foo': version},
+                },
+              ),
+            ]).create();
+
+        await overrideFoo('1.0.0');
+        await pubGet();
+        await overrideFoo('2.0.0');
+        await _touch('pubspec.yaml');
+        await _implicitPubGet(
+          'The pubspec.yaml file has changed since the '
+          'pubspec.lock file was generated',
+        );
+      });
+
       test('the lockfile has a dependency from the wrong source', () async {
         await d.dir(appPath, [
           d.appPubspec(dependencies: {'foo': '1.0.0'}),
@@ -475,6 +496,43 @@ void testEnsurePubspecResolved() {
           await _touch('pubspec.lock');
 
           await _noImplicitPubGet();
+        },
+      );
+
+      test(
+        'a workspace member depends on a package overridden by the root',
+        () async {
+          final environment = {'_PUB_TEST_SDK_VERSION': '3.6.0'};
+          await d.dir('foo', [d.libPubspec('foo', '1.0.0')]).create();
+          await d.dir(appPath, [
+            d.libPubspec(
+              'myapp',
+              '1.0.0',
+              sdk: '^3.6.0',
+              extras: {
+                'workspace': ['member'],
+                'dependency_overrides': {
+                  'foo': {'path': '../foo'},
+                },
+              },
+            ),
+            d.dir('member', [
+              d.libPubspec(
+                'member',
+                '1.0.0',
+                deps: {'foo': '^1.0.0'},
+                resolutionWorkspace: true,
+              ),
+            ]),
+          ]).create();
+          await pubGet(environment: environment);
+
+          // Equal timestamps force pub to check the locked dependencies.
+          final lockFile = File(p.join(d.sandbox, appPath, 'pubspec.lock'));
+          File(
+            p.join(d.sandbox, appPath, 'member', 'pubspec.yaml'),
+          ).setLastModifiedSync(lockFile.lastModifiedSync());
+          await _noImplicitPubGet(environment: environment);
         },
       );
 
