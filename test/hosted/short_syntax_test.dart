@@ -75,7 +75,7 @@ void main() {
         ),
       ]).create();
 
-      await pubCommand(command);
+      await pubCommand(command, output: contains('+ foo 1.2.3'));
 
       final lockFile = loadYaml(
         await File(p.join(d.sandbox, appPath, 'pubspec.lock')).readAsString(),

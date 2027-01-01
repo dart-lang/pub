@@ -334,7 +334,7 @@ To recompile executables, first run `$topLevelProgram pub global deactivate $nam
     } else {
       // Only precompile binaries if we have a new resolution.
       if (!silent) {
-        await SolveReport(
+        final report = SolveReport(
           SolveType.get,
           null,
           root.pubspec,
@@ -342,11 +342,15 @@ To recompile executables, first run `$topLevelProgram pub global deactivate $nam
           originalLockFile ?? LockFile.empty(),
           lockFile,
           result.availableVersions,
+          result.pubspecs,
           cache,
+          workspacePubspecs: const [],
           dryRun: false,
           reportMode: SolveReportMode.full,
           enforceLockfile: false,
-        ).show(summary: false);
+        );
+        await report.show(summary: false);
+        report.reportPreDart3LanguageVersions();
       }
 
       lockFile.writeToFile(
@@ -600,7 +604,16 @@ Try reactivating the package.
           entrypoint.lockFile,
           newLockFile,
           result.availableVersions,
+          result.pubspecs,
           cache,
+          workspacePubspecs:
+              entrypoint.isCachedGlobal
+                  ? const []
+                  : [
+                    for (final package
+                        in entrypoint.workspaceRoot.transitiveWorkspace)
+                      package.pubspec,
+                  ],
           dryRun: true,
           enforceLockfile: true,
           reportMode: SolveReportMode.full,
