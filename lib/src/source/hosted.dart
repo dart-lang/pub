@@ -710,6 +710,23 @@ class HostedSource extends CachedSource {
         );
       }
       return null;
+    } on AuthenticationException catch (error, stackTrace) {
+      // A 401 or 403 response is reported as an [AuthenticationException]
+      // rather than a [PubHttpResponseException]. Treat it the same way, so a
+      // server that refuses the advisories request does not fail resolution.
+      if (isPubDevUrl(hostedUrl)) {
+        fail(
+          'Failed to fetch advisories for "$packageName" from "$hostedUrl".\n',
+          error,
+          stackTrace,
+        );
+      } else {
+        log.warning(
+          'Warning: Unable to fetch advisories for "$packageName" '
+          'from "$hostedUrl".\n',
+        );
+      }
+      return null;
     }
 
     // Cache the response on disk.

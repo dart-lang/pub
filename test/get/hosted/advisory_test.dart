@@ -460,6 +460,36 @@ Future<void> main() async {
     await ctx.run(['get']);
   });
 
+  for (final status in [401, 403]) {
+    testWithGolden('advisories request returns $status', (ctx) async {
+      final server = await servePackages();
+      server.serve('foo', '1.2.3');
+
+      await d.dir(appPath, [
+        d.pubspec({
+          'name': 'app',
+          'dependencies': {'foo': '^1.0.0'},
+        }),
+      ]).create();
+
+      // The advisories endpoint is only requested when the version listing
+      // reports advisoriesUpdated.
+      server.addAdvisory(
+        advisoryId: '123',
+        affectedPackages: [
+          AffectedPackage(name: 'foo', versions: ['1.2.3']),
+        ],
+      );
+
+      server.handle(
+        '/api/packages/foo/advisories',
+        (request) => Response(status),
+      );
+
+      await ctx.run(['get']);
+    });
+  }
+
   test('do not fetch advisories when.`--offline`', () async {
     final server = await servePackages();
     server.serve('foo', '1.2.3');
